@@ -99,7 +99,7 @@ class BackupVerifier:
 
         # 1. Manifest Validation
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 manifest = json.load(f)
         except Exception as e:
             return BackupVerificationReport(
@@ -124,7 +124,7 @@ class BackupVerifier:
         if len(ciphertext_bytes) < len(MAGIC_HEADER) + NONCE_LENGTH + TAG_LENGTH:
             errors.append("Ciphertext file too short to be a valid WealthOS backup container")
         elif not ciphertext_bytes.startswith(MAGIC_HEADER):
-            errors.append(f"Invalid magic header: expected {MAGIC_HEADER.decode()}, got {ciphertext_bytes[:8]}")
+            errors.append(f"Invalid magic header: expected {MAGIC_HEADER.decode()}, got {ciphertext_bytes[:8]!r}")
 
         # 3. Optional Authenticated Decryption Verification
         plaintext_sha = None

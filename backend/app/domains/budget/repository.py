@@ -2,11 +2,9 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.budget.models import (
@@ -16,7 +14,6 @@ from app.domains.budget.models import (
     BudgetRevision,
     TransactionCategory,
 )
-from app.domains.cash.models import AccountTransfer
 
 
 class BudgetRepository:

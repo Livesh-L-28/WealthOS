@@ -1,98 +1,50 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
 } from 'react-native';
 import { theme, useTheme } from '../theme';
 import { formatINR } from '../formatters';
-import { analyticsService } from '../api/domainServices';
+import { BankAccount, Transaction, UpcomingObligation } from '../types';
+import { analyticsService, cashService } from '../api/domainServices';
 
 interface AnalyticsScreenProps {
   onBack: () => void;
   onShowToast?: (msg: string) => void;
   monthlyInflows?: number;
   monthlyOutflows?: number;
+  transactions?: Transaction[];
+  accounts?: BankAccount[];
 }
 
 type Cadence = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 
-const CADENCE_DATA: Record<Cadence, {
-  totalSpend: number;
-  ceiling: number;
-  previousSpend: number;
-  periodLabel: string;
-  needs: number;
-  wants: number;
-  investments: number;
-  dailyBurn: number;
-}> = {
-  DAILY: {
-    totalSpend: 4850,
-    ceiling: 7500,
-    previousSpend: 6200,
-    periodLabel: 'Today (8 Nov 2026)',
-    needs: 2900,
-    wants: 1100,
-    investments: 850,
-    dailyBurn: 4850,
-  },
-  WEEKLY: {
-    totalSpend: 34200,
-    ceiling: 45000,
-    previousSpend: 39500,
-    periodLabel: 'This Week (W45)',
-    needs: 19500,
-    wants: 7800,
-    investments: 6900,
-    dailyBurn: 4885,
-  },
-  MONTHLY: {
-    totalSpend: 148250,
-    ceiling: 180000,
-    previousSpend: 162400,
-    periodLabel: 'November 2026',
-    needs: 84200,
-    wants: 28450,
-    investments: 35600,
-    dailyBurn: 4941,
-  },
-  YEARLY: {
-    totalSpend: 1680000,
-    ceiling: 2160000,
-    previousSpend: 1790000,
-    periodLabel: 'FY 2026-27 (YTD)',
-    needs: 960000,
-    wants: 320000,
-    investments: 400000,
-    dailyBurn: 4602,
-  },
-};
+const CATEGORY_COLORS = ['#3B82F6', '#10B981', '#EC4899', '#F59E0B', '#8B5CF6', '#6366F1'];
 
-const CATEGORIES = [
-  { name: 'Housing & Mortgage', amount: 45000, pct: 30.3, color: '#3B82F6' },
-  { name: 'Investments & SIPs', amount: 35600, pct: 24.0, color: '#10B981' },
-  { name: 'Discretionary Dining', amount: 28450, pct: 19.2, color: '#EC4899' },
-  { name: 'Food & Groceries', amount: 22400, pct: 15.1, color: '#F59E0B' },
-  { name: 'Tech & Infrastructure', amount: 14250, pct: 9.6, color: '#8B5CF6' },
-  { name: 'Fuel & Mobility', amount: 12150, pct: 8.2, color: '#6366F1' },
-];
-
-const RECURRING_ITEMS = [
-  { name: 'HDFC Home Loan EMI', amount: 22894, cadence: 'Monthly', date: 'Due 1st' },
-  { name: 'AWS Cloud Hosting Services', amount: 14250, cadence: 'Monthly', date: 'Due 7th' },
-  { name: 'Axis Bank Credit Card Min', amount: 12500, cadence: 'Monthly', date: 'Due 15th' },
-  { name: 'Health & Term Insurance', amount: 8400, cadence: 'Monthly', date: 'Due 22nd' },
-];
+function getDynamicPeriodLabel(cadence: Cadence): string {
+  const now = new Date();
+  if (cadence === 'DAILY') {
+    return `Today (${now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})`;
+  }
+  if (cadence === 'WEEKLY') {
+    return 'Current 7-Day Window';
+  }
+  if (cadence === 'MONTHLY') {
+    return now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
+  return `FY ${now.getFullYear()}-${String((now.getFullYear() + 1) % 100).padStart(2, '0')} (YTD)`;
+}
 
 export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   onBack,
   onShowToast,
-  monthlyInflows,
-  monthlyOutflows,
+  monthlyInflows = 0,
+  monthlyOutflows = 0,
+  transactions = [],
+  accounts = [],
 }) => {
   const { isDark } = useTheme();
   const cardBg = isDark ? '#111827' : '#FFFFFF';
@@ -103,7 +55,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
 
   const [cadence, setCadence] = useState<Cadence>('MONTHLY');
   const [backendData, setBackendData] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [recurringRules, setRecurringRules] = useState<UpcomingObligation[]>([]);
 
   // "What-If" Wealth Compounding Simulator State
   const [simBoost, setSimBoost] = useState<number>(5000);
@@ -123,27 +75,45 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
   useEffect(() => {
     let isMounted = true;
     async function fetchAnalytics() {
-      setIsLoading(true);
       try {
-        const res = await analyticsService.fetchCadenceSpend(cadence);
-        if (isMounted && res) {
-          setBackendData(res);
+        const [res, rules] = await Promise.all([
+          analyticsService.fetchCadenceSpend(cadence),
+          cashService.fetchRecurringRules(),
+        ]);
+        if (isMounted) {
+          if (res) setBackendData(res);
+          if (Array.isArray(rules)) setRecurringRules(rules);
         }
       } catch {
         // Fallback
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
     fetchAnalytics();
     return () => { isMounted = false; };
   }, [cadence]);
 
-  const hasSpend = Boolean(monthlyOutflows || backendData?.summary?.total_expenses);
-  const totalSpend = hasSpend ? (monthlyOutflows && cadence === 'MONTHLY' ? monthlyOutflows : parseFloat(backendData?.summary?.total_expenses || '0')) : 0;
-  const ceiling = hasSpend ? (backendData?.summary?.ceiling ? parseFloat(backendData.summary.ceiling) : Math.round(totalSpend * 1.25)) : 0;
-  const previousSpend = hasSpend ? parseFloat(backendData?.summary?.previous_spend || '0') : 0;
-  const periodLabel = CADENCE_DATA[cadence].periodLabel;
+  const backendExpenses = backendData?.summary?.total_expenses
+    ? parseFloat(backendData.summary.total_expenses)
+    : 0;
+  const totalSpend =
+    monthlyOutflows > 0 && cadence === 'MONTHLY'
+      ? monthlyOutflows
+      : Number.isFinite(backendExpenses) && backendExpenses > 0
+      ? backendExpenses
+      : cadence === 'YEARLY'
+      ? monthlyOutflows * 12
+      : cadence === 'WEEKLY'
+      ? Math.round(monthlyOutflows / 4)
+      : cadence === 'DAILY'
+      ? Math.round(monthlyOutflows / 30)
+      : 0;
+
+  const hasSpend = totalSpend > 0;
+  const ceiling = hasSpend
+    ? (backendData?.summary?.ceiling ? parseFloat(backendData.summary.ceiling) : Math.round(totalSpend * 1.25))
+    : 0;
+  const previousSpend = hasSpend ? parseFloat(backendData?.summary?.previous_spend || '0') || 0 : 0;
+  const periodLabel = getDynamicPeriodLabel(cadence);
   const needs = hasSpend ? (backendData?.summary?.needs ? parseFloat(backendData.summary.needs) : Math.round(totalSpend * 0.5)) : 0;
   const wants = hasSpend ? (backendData?.summary?.wants ? parseFloat(backendData.summary.wants) : Math.round(totalSpend * 0.3)) : 0;
   const investments = hasSpend ? (backendData?.summary?.investments ? parseFloat(backendData.summary.investments) : Math.round(totalSpend * 0.2)) : 0;
@@ -160,7 +130,52 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
     dailyBurn,
   };
 
-  const savingsRate = Math.round((data.investments / (data.totalSpend + data.investments || 1)) * 100);
+  // Safe percentage helpers that never produce NaN when totalSpend or ceiling is 0
+  const ceilingPct = data.ceiling > 0 ? Math.min(100, (data.totalSpend / data.ceiling) * 100) : 0;
+  const needsPct = data.totalSpend > 0 ? Math.round((data.needs / data.totalSpend) * 100) : 0;
+  const wantsPct = data.totalSpend > 0 ? Math.round((data.wants / data.totalSpend) * 100) : 0;
+  const investPct = data.totalSpend > 0 ? Math.round((data.investments / data.totalSpend) * 100) : 0;
+
+  const totalLiquidCash = accounts
+    .filter((a) => a.category === 'ASSET')
+    .reduce((sum, a) => sum + Math.max(0, a.balance), 0);
+  const monthlyBurnRef = cadence === 'MONTHLY' ? totalSpend : monthlyOutflows;
+  const runwayMonths = monthlyBurnRef > 0 ? (totalLiquidCash / monthlyBurnRef).toFixed(1) : '0.0';
+
+  const netIncomeBase = Math.max(monthlyInflows, data.totalSpend + data.investments);
+  const savingsRate =
+    netIncomeBase > 0 && monthlyInflows > 0
+      ? Math.max(0, Math.round(((monthlyInflows - monthlyOutflows) / monthlyInflows) * 100))
+      : data.totalSpend + data.investments > 0
+      ? Math.round((data.investments / (data.totalSpend + data.investments)) * 100)
+      : 0;
+
+  const deltaVsPriorText =
+    previousSpend > 0
+      ? `${(((data.totalSpend - previousSpend) / previousSpend) * 100).toFixed(1)}% vs Prior`
+      : hasSpend
+      ? 'Current Cycle'
+      : 'No Prior Spend';
+
+  const liveCategories = useMemo(() => {
+    const debits = transactions.filter((t) => t.type === 'DEBIT');
+    if (debits.length === 0) return [];
+    const grouped = new Map<string, number>();
+    let grandTotal = 0;
+    for (const tx of debits) {
+      const cat = tx.category || 'General';
+      grouped.set(cat, (grouped.get(cat) || 0) + tx.amount);
+      grandTotal += tx.amount;
+    }
+    return Array.from(grouped.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, amount], idx) => ({
+        name,
+        amount,
+        pct: grandTotal > 0 ? Math.round((amount / grandTotal) * 1000) / 10 : 0,
+        color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+      }));
+  }, [transactions]);
 
   return (
     <ScrollView
@@ -180,7 +195,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       </View>
 
       {/* Cadence Selector Tabs */}
-      <View style={styles.cadencePillsRow}>
+      <View style={[styles.cadencePillsRow, { backgroundColor: cardBg, borderColor }]}>
         {(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as Cadence[]).map((c) => {
           const isSelected = cadence === c;
           return (
@@ -204,22 +219,22 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
       </View>
 
       {/* Spend Executive KPI Card */}
-      <View style={styles.heroCard}>
+      <View style={[styles.heroCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.heroHeaderRow}>
           <View>
-            <Text style={styles.heroEyebrow}>OUTFLOWS ({data.periodLabel})</Text>
-            <Text style={styles.heroAmount}>{formatINR(data.totalSpend)}</Text>
+            <Text style={[styles.heroEyebrow, { color: textSecondary }]}>OUTFLOWS ({data.periodLabel})</Text>
+            <Text style={[styles.heroAmount, { color: textPrimary }]}>{formatINR(data.totalSpend)}</Text>
           </View>
           <View style={styles.diffBadge}>
-            <Text style={styles.diffBadgeText}>-8.7% vs Prior</Text>
+            <Text style={styles.diffBadgeText}>{deltaVsPriorText}</Text>
           </View>
         </View>
 
         {/* Budget Ceiling Bar */}
         <View style={styles.ceilingContainer}>
           <View style={styles.ceilingLabelsRow}>
-            <Text style={styles.ceilingLabel}>Spend vs Budget Ceiling</Text>
-            <Text style={styles.ceilingValues}>
+            <Text style={[styles.ceilingLabel, { color: textSecondary }]}>Spend vs Budget Ceiling</Text>
+            <Text style={[styles.ceilingValues, { color: textPrimary }]}>
               {formatINR(data.totalSpend)} / {formatINR(data.ceiling)}
             </Text>
           </View>
@@ -227,52 +242,52 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             <View
               style={[
                 styles.ceilingFill,
-                { width: `${Math.min(100, (data.totalSpend / data.ceiling) * 100)}%` },
+                { width: `${ceilingPct}%` },
               ]}
             />
           </View>
-          <Text style={styles.ceilingRemaining}>
-            {formatINR(data.ceiling - data.totalSpend)} budget surplus remaining
+          <Text style={[styles.ceilingRemaining, { color: textSecondary }]}>
+            {formatINR(Math.max(0, data.ceiling - data.totalSpend))} budget buffer remaining
           </Text>
         </View>
 
         {/* Burn Rate & Runway Indicators */}
-        <View style={styles.burnRow}>
+        <View style={[styles.burnRow, { borderTopColor: borderColor }]}>
           <View style={styles.burnCol}>
-            <Text style={styles.burnLabel}>Daily Burn Rate</Text>
-            <Text style={styles.burnValue}>{formatINR(data.dailyBurn)}/day</Text>
+            <Text style={[styles.burnLabel, { color: textSecondary }]}>Daily Burn Rate</Text>
+            <Text style={[styles.burnValue, { color: textPrimary }]}>{formatINR(data.dailyBurn)}/day</Text>
           </View>
           <View style={styles.burnDivider} />
           <View style={styles.burnCol}>
-            <Text style={styles.burnLabel}>Net Savings Rate</Text>
+            <Text style={[styles.burnLabel, { color: textSecondary }]}>Net Savings Rate</Text>
             <Text style={styles.burnValueGreen}>{savingsRate}%</Text>
           </View>
           <View style={styles.burnDivider} />
           <View style={styles.burnCol}>
-            <Text style={styles.burnLabel}>Cash Runway</Text>
-            <Text style={styles.burnValueBlue}>6.2 Mos</Text>
+            <Text style={[styles.burnLabel, { color: textSecondary }]}>Cash Runway</Text>
+            <Text style={styles.burnValueBlue}>{runwayMonths} Mos</Text>
           </View>
         </View>
       </View>
 
       {/* 50 / 30 / 20 Framework Card */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>50 / 30 / 20 BUDGET ALLOCATION RULE</Text>
-        <Text style={styles.sectionSub}>Wealth Health Audit</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>50 / 30 / 20 BUDGET ALLOCATION RULE</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>Wealth Health Audit</Text>
       </View>
 
-      <View style={styles.frameworkCard}>
+      <View style={[styles.frameworkCard, { backgroundColor: cardBg, borderColor }]}>
         {/* Needs (Target 50%) */}
         <View style={styles.ruleItem}>
           <View style={styles.ruleItemTop}>
             <View style={styles.ruleLabelCol}>
-              <Text style={styles.ruleTitle}>Needs & Fixed Living</Text>
-              <Text style={styles.ruleTargetText}>Target: 50% max</Text>
+              <Text style={[styles.ruleTitle, { color: textPrimary }]}>Needs & Fixed Living</Text>
+              <Text style={[styles.ruleTargetText, { color: textSecondary }]}>Target: 50% max</Text>
             </View>
             <View style={styles.ruleValueCol}>
-              <Text style={styles.ruleValueText}>{formatINR(data.needs)}</Text>
+              <Text style={[styles.ruleValueText, { color: textPrimary }]}>{formatINR(data.needs)}</Text>
               <Text style={styles.rulePctWarning}>
-                {Math.round((data.needs / data.totalSpend) * 100)}% of total
+                {needsPct}% of total
               </Text>
             </View>
           </View>
@@ -280,7 +295,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             <View
               style={[
                 styles.ruleFillBlue,
-                { width: `${Math.min(100, (data.needs / data.totalSpend) * 100)}%` },
+                { width: `${Math.min(100, needsPct)}%` },
               ]}
             />
           </View>
@@ -290,13 +305,13 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
         <View style={styles.ruleItem}>
           <View style={styles.ruleItemTop}>
             <View style={styles.ruleLabelCol}>
-              <Text style={styles.ruleTitle}>Wants & Lifestyle</Text>
-              <Text style={styles.ruleTargetText}>Target: 30% max</Text>
+              <Text style={[styles.ruleTitle, { color: textPrimary }]}>Wants & Lifestyle</Text>
+              <Text style={[styles.ruleTargetText, { color: textSecondary }]}>Target: 30% max</Text>
             </View>
             <View style={styles.ruleValueCol}>
-              <Text style={styles.ruleValueText}>{formatINR(data.wants)}</Text>
+              <Text style={[styles.ruleValueText, { color: textPrimary }]}>{formatINR(data.wants)}</Text>
               <Text style={styles.rulePctSuccess}>
-                {Math.round((data.wants / data.totalSpend) * 100)}% (Under target)
+                {wantsPct}% {wantsPct <= 30 ? '(Under target)' : '(Above target)'}
               </Text>
             </View>
           </View>
@@ -304,7 +319,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             <View
               style={[
                 styles.ruleFillPink,
-                { width: `${Math.min(100, (data.wants / data.totalSpend) * 100)}%` },
+                { width: `${Math.min(100, wantsPct)}%` },
               ]}
             />
           </View>
@@ -314,13 +329,13 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
         <View style={styles.ruleItem}>
           <View style={styles.ruleItemTop}>
             <View style={styles.ruleLabelCol}>
-              <Text style={styles.ruleTitle}>Investments & Long-Term SIPs</Text>
-              <Text style={styles.ruleTargetText}>Target: 20% min</Text>
+              <Text style={[styles.ruleTitle, { color: textPrimary }]}>Investments & Long-Term SIPs</Text>
+              <Text style={[styles.ruleTargetText, { color: textSecondary }]}>Target: 20% min</Text>
             </View>
             <View style={styles.ruleValueCol}>
-              <Text style={styles.ruleValueText}>{formatINR(data.investments)}</Text>
+              <Text style={[styles.ruleValueText, { color: textPrimary }]}>{formatINR(data.investments)}</Text>
               <Text style={styles.rulePctSuccess}>
-                {Math.round((data.investments / data.totalSpend) * 100)}% (Surplus)
+                {investPct}% {investPct >= 20 ? '(On target)' : '(Grow SIPs)'}
               </Text>
             </View>
           </View>
@@ -328,7 +343,7 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
             <View
               style={[
                 styles.ruleFillGreen,
-                { width: `${Math.min(100, (data.investments / data.totalSpend) * 100)}%` },
+                { width: `${Math.min(100, investPct)}%` },
               ]}
             />
           </View>
@@ -337,28 +352,28 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
 
       {/* Category Spend Distribution */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>SPENDING BY CATEGORY</Text>
-        <Text style={styles.sectionSub}>{totalSpend === 0 ? '0 categories' : 'Sorted by volume'}</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>SPENDING BY CATEGORY</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>{liveCategories.length} categories</Text>
       </View>
 
-      <View style={styles.categoryCard}>
-        {totalSpend === 0 ? (
+      <View style={[styles.categoryCard, { backgroundColor: cardBg, borderColor }]}>
+        {liveCategories.length === 0 ? (
           <View style={{ paddingVertical: 20, alignItems: 'center' }}>
             <Text style={{ fontSize: 12, color: textSecondary, textAlign: 'center' }}>
               No expenses recorded in this period. Log transactions to see category distribution.
             </Text>
           </View>
         ) : (
-          CATEGORIES.map((cat, i) => (
+          liveCategories.map((cat, i) => (
             <View key={cat.name} style={[styles.catRow, i > 0 && styles.catRowBorder]}>
               <View style={styles.catLeft}>
                 <View style={[styles.catColorDot, { backgroundColor: cat.color }]} />
                 <View>
-                  <Text style={styles.catName}>{cat.name}</Text>
-                  <Text style={styles.catPct}>{cat.pct}% of total</Text>
+                  <Text style={[styles.catName, { color: textPrimary }]}>{cat.name}</Text>
+                  <Text style={[styles.catPct, { color: textSecondary }]}>{cat.pct}% of total</Text>
                 </View>
               </View>
-              <Text style={styles.catAmount}>{formatINR(cat.amount)}</Text>
+              <Text style={[styles.catAmount, { color: textPrimary }]}>{formatINR(cat.amount)}</Text>
             </View>
           ))
         )}
@@ -366,31 +381,31 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
 
       {/* Top Recurring Fixed Outflows */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>RECURRING COMMITMENTS & SUBSCRIPTIONS</Text>
-        <Text style={styles.sectionSub}>{totalSpend === 0 ? '0 Auto-debits' : `${RECURRING_ITEMS.length} Auto-debits`}</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>RECURRING COMMITMENTS & SUBSCRIPTIONS</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>{recurringRules.length} Auto-debits</Text>
       </View>
 
-      <View style={styles.recurringCard}>
-        {totalSpend === 0 ? (
+      <View style={[styles.recurringCard, { backgroundColor: cardBg, borderColor }]}>
+        {recurringRules.length === 0 ? (
           <View style={{ paddingVertical: 20, alignItems: 'center' }}>
             <Text style={{ fontSize: 12, color: textSecondary, textAlign: 'center' }}>
               No recurring auto-debit rules or subscription commitments active.
             </Text>
           </View>
         ) : (
-          RECURRING_ITEMS.map((item, i) => (
-          <View key={item.name} style={[styles.recRow, i > 0 && styles.recRowBorder]}>
+          recurringRules.map((item, i) => (
+          <View key={item.id} style={[styles.recRow, i > 0 && styles.recRowBorder]}>
             <View style={styles.recIconBox}>
               <Text style={styles.recIcon}>🔄</Text>
             </View>
             <View style={styles.recContentCol}>
               <View style={styles.recTitleRow}>
-                <Text style={styles.recName}>{item.name}</Text>
-                <Text style={styles.recAmount}>{formatINR(item.amount)}</Text>
+                <Text style={[styles.recName, { color: textPrimary }]}>{item.title}</Text>
+                <Text style={[styles.recAmount, { color: textPrimary }]}>{formatINR(item.amount)}</Text>
               </View>
               <View style={styles.recSubRow}>
-                <Text style={styles.recCadence}>{item.cadence} recurring</Text>
-                <Text style={styles.recDate}>{item.date}</Text>
+                <Text style={[styles.recCadence, { color: textSecondary }]}>{item.category}</Text>
+                <Text style={[styles.recDate, { color: textSecondary }]}>{item.dueDate}</Text>
               </View>
             </View>
           </View>
@@ -399,11 +414,11 @@ export const AnalyticsScreen: React.FC<AnalyticsScreenProps> = ({
 
       {/* "What-If" Wealth Compounding Simulator Card */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>WHAT-IF WEALTH COMPOUNDING SIMULATOR</Text>
-        <Text style={styles.sectionSub}>Long-Term Alpha</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>WHAT-IF WEALTH COMPOUNDING SIMULATOR</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>Long-Term Alpha</Text>
       </View>
 
-      <View style={styles.simulatorCard}>
+      <View style={[styles.simulatorCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.simTopRow}>
           <Text style={styles.simBadgeIcon}>🌱</Text>
           <View style={{ flex: 1 }}>

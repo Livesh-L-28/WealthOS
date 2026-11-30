@@ -229,6 +229,7 @@ async def init_db() -> None:
             f"Primary PostgreSQL database unavailable ({exc}). Activating embedded async SQLite database engine..."
         )
         from pathlib import Path
+
         from sqlalchemy import event
 
         var_dir = Path(__file__).resolve().parent.parent.parent / "var" / "data"
@@ -393,7 +394,7 @@ async def check_database_health() -> dict:
             val = result.scalar()
             latency = round((time.perf_counter() - start_time) * 1000, 2)
             if val == 1:
-                status_dict = {
+                status_dict: dict[str, object] = {
                     "status": "healthy",
                     "engine": "sqlite+aiosqlite (local resilient engine)" if _is_sqlite_fallback else "postgresql+asyncpg",
                     "fallback_active": _is_sqlite_fallback,

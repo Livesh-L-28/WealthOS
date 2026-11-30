@@ -1,5 +1,7 @@
 """WealthOS Synchronization & Offline-First API Router."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -208,7 +210,6 @@ async def save_ledger_state(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Store complete ledger state snapshot (accounts, transactions, budgets, goals, holdings) for cross-device sync."""
-    from typing import Any
     service = SyncService(session)
     res = await service.save_ledger_snapshot(
         tenant_id=str(context.tenant.id),
@@ -226,7 +227,6 @@ async def get_ledger_state(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """Retrieve the authoritative ledger snapshot for the authenticated tenant to hydrate another device."""
-    from typing import Any
     service = SyncService(session)
     res = await service.get_ledger_snapshot(tenant_id=str(context.tenant.id))
     return {"success": True, "data": res}

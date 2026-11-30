@@ -5,11 +5,9 @@ category envelope management, rollover execution, revision history, and threshol
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.budget.models import (
@@ -33,7 +31,6 @@ from app.domains.budget.schemas import (
     ExpenseTrendItem,
     ExpenseTrendsResponse,
     TransactionCategoryCreate,
-    TransactionCategoryResponse,
 )
 
 STANDARD_CATEGORIES = [

@@ -158,7 +158,7 @@ class LocalStorageDriver:
         metadata = {}
         if meta_file.exists():
             try:
-                with open(meta_file, "r") as mf:
+                with open(meta_file) as mf:
                     d = json.load(mf)
                     content_type = d.get("ContentType", content_type)
                     metadata = d.get("Metadata", {})
@@ -183,7 +183,7 @@ class LocalStorageDriver:
         metadata = {}
         if meta_file.exists():
             try:
-                with open(meta_file, "r") as mf:
+                with open(meta_file) as mf:
                     d = json.load(mf)
                     content_type = d.get("ContentType", content_type)
                     metadata = d.get("Metadata", {})

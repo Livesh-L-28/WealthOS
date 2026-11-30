@@ -55,8 +55,26 @@ export const DocumentsScreen: React.FC<DocumentsScreenProps> = ({
   const textPrimary = isDark ? '#F8FAFC' : '#0F172A';
   const textSecondary = isDark ? '#94A3B8' : '#64748B';
 
+  const normalizeConfidence = (val: number): number => {
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return val <= 1 ? Math.round(val * 100) : Math.round(val);
+  };
+
+  const meanConfidence =
+    documents.length > 0
+      ? Math.round(
+          documents.reduce((acc, d) => acc + normalizeConfidence(d.confidence), 0) / documents.length
+        )
+      : 0;
+
+  const passedCount = documents.filter(
+    (d) => d.arithmeticCheck === 'VALIDATED' || d.status === 'POSTED' || d.status === 'RECONCILED'
+  ).length;
+  const arithmeticPassPct = documents.length > 0 ? Math.round((passedCount / documents.length) * 100) : 0;
+
   const handleInspectDoc = (doc: DocumentItem) => {
-    onShowToast(`Inspecting ${doc.name}: ${Math.round(doc.confidence * 100)}% OCR confidence • Arithmetic ${doc.arithmeticCheck}`);
+    const confPct = normalizeConfidence(doc.confidence);
+    onShowToast(`Inspecting ${doc.name}: ${confPct}% OCR confidence • Arithmetic ${doc.arithmeticCheck}`);
   };
 
   return (
@@ -80,8 +98,8 @@ export const DocumentsScreen: React.FC<DocumentsScreenProps> = ({
             <Text style={styles.vaultIcon}>📁</Text>
           </View>
           <View style={styles.vaultTextCol}>
-            <Text style={styles.vaultTitle}>Statement Ingestion Vault</Text>
-            <Text style={styles.vaultSubtitle}>
+            <Text style={[styles.vaultTitle, { color: textPrimary }]}>Statement Ingestion Vault</Text>
+            <Text style={[styles.vaultSubtitle, { color: textSecondary }]}>
               OCR extraction & arithmetic cross-verification
             </Text>
           </View>
@@ -89,18 +107,18 @@ export const DocumentsScreen: React.FC<DocumentsScreenProps> = ({
 
         <View style={styles.kpiRow}>
           <View style={styles.kpiCol}>
-            <Text style={styles.kpiLabel}>Parsed Statements</Text>
-            <Text style={styles.kpiValue}>{documents.length} Files</Text>
+            <Text style={[styles.kpiLabel, { color: textSecondary }]}>Parsed Statements</Text>
+            <Text style={[styles.kpiValue, { color: textPrimary }]}>{documents.length} Files</Text>
           </View>
           <View style={styles.kpiDivider} />
           <View style={styles.kpiCol}>
-            <Text style={styles.kpiLabel}>Mean OCR Confidence</Text>
-            <Text style={styles.kpiValueGreen}>97.0%</Text>
+            <Text style={[styles.kpiLabel, { color: textSecondary }]}>Mean OCR Confidence</Text>
+            <Text style={styles.kpiValueGreen}>{documents.length > 0 ? `${meanConfidence}%` : '--'}</Text>
           </View>
           <View style={styles.kpiDivider} />
           <View style={styles.kpiCol}>
-            <Text style={styles.kpiLabel}>Arithmetic Proofs</Text>
-            <Text style={styles.kpiValueBlue}>100% Pass</Text>
+            <Text style={[styles.kpiLabel, { color: textSecondary }]}>Arithmetic Proofs</Text>
+            <Text style={styles.kpiValueBlue}>{documents.length > 0 ? `${arithmeticPassPct}% Pass` : '--'}</Text>
           </View>
         </View>
 
@@ -183,7 +201,7 @@ export const DocumentsScreen: React.FC<DocumentsScreenProps> = ({
               <View style={styles.badgesRow}>
                 <View style={styles.confidencePill}>
                   <Text style={styles.confidenceText}>
-                    ✓ {Math.round(doc.confidence * 100)}% OCR Confidence
+                    ✓ {normalizeConfidence(doc.confidence)}% OCR Confidence
                   </Text>
                 </View>
                 <View style={styles.arithmeticPill}>

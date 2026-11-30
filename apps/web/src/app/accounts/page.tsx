@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Landmark,
   PlusCircle,
@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/Badge';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddAccountModal, NewAccountData } from '@/components/modals/AddAccountModal';
+import { apiClient } from '@/lib/api';
 
 interface AccountItem {
   id: string;
@@ -33,11 +34,81 @@ interface AccountItem {
 }
 
 const INITIAL_ACCOUNTS: AccountItem[] = [];
+const STORAGE_KEY = 'wealthos_web_accounts';
 
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<AccountItem[]>(INITIAL_ACCOUNTS);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  const loadAccounts = useCallback(async () => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setAccounts(parsed);
+      }
+    } catch {
+      // ignore storage error
+    }
+
+    if (!apiClient.getAuthToken()) return;
+    try {
+      const [accRes, tbRes] = await Promise.all([
+        (apiClient as any).request('/api/v1/accounting/accounts?is_active=true'),
+        (apiClient as any).request('/api/v1/accounting/reports/trial-balance'),
+      ]);
+      const rawAccounts = Array.isArray(accRes) ? accRes : accRes?.data;
+      if (!Array.isArray(rawAccounts)) return;
+
+      const balanceMap = new Map<string, number>();
+      const tbAccounts = tbRes?.accounts || tbRes?.data?.accounts;
+      if (Array.isArray(tbAccounts)) {
+        for (const item of tbAccounts) {
+          const deb = parseFloat(item.debit_balance || '0') || 0;
+          const cred = parseFloat(item.credit_balance || '0') || 0;
+          balanceMap.set(item.account_id, item.normal_balance === 'DEBIT' ? deb - cred : cred - deb);
+        }
+      }
+
+      const mapped: AccountItem[] = rawAccounts
+        .filter((r: any) => r && r.is_active !== false && (r.account_type === 'ASSET' || r.account_type === 'LIABILITY'))
+        .map((r: any) => {
+          const lower = String(r.account_name || '').toLowerCase();
+          const type: AccountItem['type'] =
+            r.account_type === 'LIABILITY'
+              ? lower.includes('card')
+                ? 'CREDIT_CARD'
+                : 'LOAN'
+              : lower.includes('demat') || lower.includes('equit')
+              ? 'DEMAT'
+              : lower.includes('current')
+              ? 'CURRENT'
+              : 'SAVINGS';
+          return {
+            id: r.id,
+            name: r.account_name,
+            institution: r.description || 'WealthOS Ledger',
+            type,
+            mask: `•••• ${r.account_code}`,
+            currency: r.currency_code || 'INR',
+            balance: balanceMap.get(r.id) ?? 0,
+            status: 'SYNCED',
+          };
+        });
+
+      setAccounts(mapped);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(mapped));
+      }
+    } catch {
+      // keep local state if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAccounts();
+  }, [loadAccounts]);
 
   const totalLiquid = accounts
     .filter((a) => a.type === 'SAVINGS' || a.type === 'CURRENT')
@@ -51,9 +122,10 @@ export default function AccountsPage() {
     .filter((a) => a.type === 'CREDIT_CARD' || a.type === 'LOAN')
     .reduce((sum, a) => sum + Math.abs(a.balance), 0);
 
-  const handleAccountAdded = (newAcc: NewAccountData) => {
+  const handleAccountAdded = async (newAcc: NewAccountData) => {
+    const tempId = `acc-${Date.now()}`;
     const record: AccountItem = {
-      id: `acc-${Date.now()}`,
+      id: tempId,
       name: newAcc.name,
       institution: newAcc.institution,
       type: newAcc.type,
@@ -62,12 +134,41 @@ export default function AccountsPage() {
       balance: newAcc.balance,
       status: 'SYNCED',
     };
-    setAccounts((prev) => [record, ...prev]);
+    const nextList = [record, ...accounts];
+    setAccounts(nextList);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+      }
+    } catch {}
+
+    if (apiClient.getAuthToken()) {
+      try {
+        const res = await (apiClient as any).request('/api/v1/accounting/accounts', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_code: `${1060 + accounts.length * 7}-${Date.now().toString().slice(-4)}`,
+            account_name: newAcc.name,
+            account_type: newAcc.type === 'CREDIT_CARD' || newAcc.type === 'LOAN' ? 'LIABILITY' : 'ASSET',
+            currency_code: newAcc.currency || 'INR',
+            description: newAcc.institution,
+          }),
+        });
+        if (res?.id) {
+          const syncedList = nextList.map((a) => (a.id === tempId ? { ...a, id: res.id } : a));
+          setAccounts(syncedList);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(syncedList));
+        }
+      } catch {
+        // persisted locally
+      }
+    }
   };
 
-  const handleSyncFeeds = () => {
+  const handleSyncFeeds = async () => {
     setIsSyncing(true);
-    setTimeout(() => setIsSyncing(false), 800);
+    await loadAccounts();
+    setIsSyncing(false);
   };
 
   return (

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   StyleSheet,
   View,
@@ -74,6 +75,8 @@ import { formatINR } from './src/formatters';
 import {
   restoreActiveSession,
   clearAuthenticatedSession,
+  setAuthenticatedSession,
+  authStorage,
   UserSessionData,
 } from './src/api/client';
 import {
@@ -84,6 +87,8 @@ import {
   documentsService,
   copilotService,
   syncService,
+  workspaceAuthService,
+  isValidUUID,
 } from './src/api/domainServices';
 import { validateDeepLink } from './src/deeplink';
 import { ParsedStatementResult } from './src/statementParserService';
@@ -177,8 +182,11 @@ function WealthOSContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>('User');
+  const [userEmail, setUserEmail] = useState<string>('');
+  const [biometricShieldEnabled, setBiometricShieldEnabled] = useState<boolean>(true);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
+  const deletedIdsRef = useRef<Set<string>>(new Set());
 
   // Core Financial State - Persistent Offline-First Architecture (Clean Initial State)
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
@@ -204,6 +212,10 @@ function WealthOSContent() {
     let isMounted = true;
     async function initDeviceStorage() {
       try {
+        const bioPref = await AsyncStorage.getItem('@wealthos/biometric_lock_enabled');
+        if (bioPref === 'false' && isMounted) {
+          setBiometricShieldEnabled(false);
+        }
         const stored = await localStore.loadLedgerState();
         if (isMounted) {
           setAccounts(stored.accounts);
@@ -255,42 +267,50 @@ function WealthOSContent() {
   };
 
   const loadLiveLedgerData = async () => {
+    const filterDeleted = <T extends { id: string }>(items: T[]): T[] =>
+      items.filter((item) => !deletedIdsRef.current.has(item.id));
+
     try {
       // 1. Hydrate from authoritative cross-device cloud ledger snapshot
       try {
         const snapshot = await syncService.fetchLedgerSnapshot();
         if (snapshot) {
-          if (snapshot.accounts && snapshot.accounts.length > 0) {
+          const snapAccounts = snapshot.accounts;
+          if (snapAccounts && snapAccounts.length > 0) {
             setAccounts((curr) => {
-              const merged = mergeById(curr, snapshot.accounts);
+              const merged = filterDeleted(mergeById(curr, snapAccounts));
               localStore.saveAccounts(merged).catch(() => {});
               return merged;
             });
           }
-          if (snapshot.transactions && snapshot.transactions.length > 0) {
+          const snapTransactions = snapshot.transactions;
+          if (snapTransactions && snapTransactions.length > 0) {
             setTransactions((curr) => {
-              const merged = mergeById(curr, snapshot.transactions);
+              const merged = filterDeleted(mergeById(curr, snapTransactions));
               localStore.saveTransactions(merged).catch(() => {});
               return merged;
             });
           }
-          if (snapshot.budgets && snapshot.budgets.length > 0) {
+          const snapBudgets = snapshot.budgets;
+          if (snapBudgets && snapBudgets.length > 0) {
             setBudgets((curr) => {
-              const merged = mergeById(curr, snapshot.budgets);
+              const merged = filterDeleted(mergeById(curr, snapBudgets));
               localStore.saveBudgets(merged).catch(() => {});
               return merged;
             });
           }
-          if (snapshot.goals && snapshot.goals.length > 0) {
+          const snapGoals = snapshot.goals;
+          if (snapGoals && snapGoals.length > 0) {
             setGoals((curr) => {
-              const merged = mergeById(curr, snapshot.goals);
+              const merged = filterDeleted(mergeById(curr, snapGoals));
               localStore.saveGoals(merged).catch(() => {});
               return merged;
             });
           }
-          if (snapshot.holdings && snapshot.holdings.length > 0) {
+          const snapHoldings = snapshot.holdings;
+          if (snapHoldings && snapHoldings.length > 0) {
             setHoldings((curr) => {
-              const merged = mergeById(curr, snapshot.holdings);
+              const merged = filterDeleted(mergeById(curr, snapHoldings));
               localStore.saveHoldings(merged).catch(() => {});
               return merged;
             });
@@ -313,35 +333,35 @@ function WealthOSContent() {
 
       if (liveAccounts && liveAccounts.length > 0) {
         setAccounts((curr) => {
-          const merged = mergeById(curr, liveAccounts);
+          const merged = filterDeleted(mergeById(curr, liveAccounts));
           localStore.saveAccounts(merged).catch(() => {});
           return merged;
         });
       }
       if (liveTxs && liveTxs.length > 0) {
         setTransactions((curr) => {
-          const merged = mergeById(curr, liveTxs);
+          const merged = filterDeleted(mergeById(curr, liveTxs));
           localStore.saveTransactions(merged).catch(() => {});
           return merged;
         });
       }
       if (liveBudgets && liveBudgets.length > 0) {
         setBudgets((curr) => {
-          const merged = mergeById(curr, liveBudgets);
+          const merged = filterDeleted(mergeById(curr, liveBudgets));
           localStore.saveBudgets(merged).catch(() => {});
           return merged;
         });
       }
       if (liveGoals && liveGoals.length > 0) {
         setGoals((curr) => {
-          const merged = mergeById(curr, liveGoals);
+          const merged = filterDeleted(mergeById(curr, liveGoals));
           localStore.saveGoals(merged).catch(() => {});
           return merged;
         });
       }
       if (liveHoldings && liveHoldings.length > 0) {
         setHoldings((curr) => {
-          const merged = mergeById(curr, liveHoldings);
+          const merged = filterDeleted(mergeById(curr, liveHoldings));
           localStore.saveHoldings(merged).catch(() => {});
           return merged;
         });
@@ -368,6 +388,9 @@ function WealthOSContent() {
             }
             if (session.user?.name) {
               setUserName(session.user.name);
+            }
+            if (session.user?.email) {
+              setUserEmail(session.user.email);
             }
             await loadLiveLedgerData();
           } else {
@@ -616,18 +639,25 @@ function WealthOSContent() {
     setIsConnectModalOpen(false);
     showNotification(`Connected ${newAcc.name} (${formatINR(newAcc.balance)})`);
 
-    // Synchronize to backend repository asynchronously (non-blocking)
+    // Synchronize to backend repository and replace optimistic ID with canonical UUID
+    let syncedList = updated;
     try {
-      await accountingService.createAccount({
+      const created = await accountingService.createAccount({
         accountName: newAcc.name,
-        accountCode: (1000 + updated.length * 10).toString(),
+        accountCode: `${1050 + updated.length * 7}-${Date.now().toString().slice(-4)}`,
         accountType: newAcc.category,
         currencyCode: newAcc.currency || 'INR',
       });
+      if (created && created.id) {
+        const canonical = { ...newAcc, id: created.id, status: 'SYNCED' as const };
+        syncedList = updated.map((a) => (a.id === newAcc.id ? canonical : a));
+        setAccounts(syncedList);
+        await localStore.saveAccounts(syncedList);
+      }
     } catch {}
 
     // Synchronize cloud snapshot for cross-device access
-    syncToCloud({ accounts: updated });
+    syncToCloud({ accounts: syncedList });
   };
 
   const handleAddTransaction = async (data: {
@@ -784,15 +814,23 @@ function WealthOSContent() {
     if (!acc) return;
 
     const doDelete = async () => {
+      deletedIdsRef.current.add(accountId);
+      transactions
+        .filter((t) => t.accountName === acc.name)
+        .forEach((t) => deletedIdsRef.current.add(t.id));
+
       const updatedAccounts = accounts.filter((a) => a.id !== accountId);
       // Clean up orphaned transactions associated with this unlinked account to maintain ledger integrity
       const updatedTransactions = transactions.filter(
-        (t) => t.accountId !== accountId && t.account !== acc.name
+        (t) => t.accountName !== acc.name
       );
       setAccounts(updatedAccounts);
       setTransactions(updatedTransactions);
       await localStore.saveAccounts(updatedAccounts);
       await localStore.saveTransactions(updatedTransactions);
+      if (isValidUUID(accountId)) {
+        accountingService.deactivateAccount(accountId).catch(() => {});
+      }
       syncToCloud({ accounts: updatedAccounts, transactions: updatedTransactions });
       showNotification(`Unlinked ${acc.name} and purged associated ledger entries`);
     };
@@ -814,6 +852,10 @@ function WealthOSContent() {
     if (!tx) return;
 
     const doDelete = async () => {
+      deletedIdsRef.current.add(txId);
+      if (tx.journalEntryId) {
+        deletedIdsRef.current.add(tx.journalEntryId);
+      }
       const delta = tx.type === 'CREDIT' ? -tx.amount : tx.amount;
       const updatedAccounts = accounts.map((acc) => {
         if (acc.name === tx.accountName) {
@@ -826,6 +868,10 @@ function WealthOSContent() {
       setTransactions(updatedTx);
       await localStore.saveAccounts(updatedAccounts);
       await localStore.saveTransactions(updatedTx);
+      const revId = tx.journalEntryId || txId;
+      if (isValidUUID(revId)) {
+        accountingService.reverseTransaction(revId, `User reversed ${tx.title}`).catch(() => {});
+      }
       syncToCloud({ accounts: updatedAccounts, transactions: updatedTx });
       showNotification(`Reversed & deleted transaction: ${tx.title}`);
     };
@@ -847,17 +893,25 @@ function WealthOSContent() {
   };
 
   const handleDeleteBudget = async (budgetId: string) => {
+    deletedIdsRef.current.add(budgetId);
     const updated = budgets.filter((b) => b.id !== budgetId);
     setBudgets(updated);
     await localStore.saveBudgets(updated);
+    if (isValidUUID(budgetId)) {
+      budgetService.deleteBudget(budgetId).catch(() => {});
+    }
     syncToCloud({ budgets: updated });
     showNotification('Budget envelope removed.');
   };
 
   const handleDeleteGoal = async (goalId: string) => {
+    deletedIdsRef.current.add(goalId);
     const updated = goals.filter((g) => g.id !== goalId);
     setGoals(updated);
     await localStore.saveGoals(updated);
+    if (isValidUUID(goalId)) {
+      goalsService.deleteGoal(goalId).catch(() => {});
+    }
     syncToCloud({ goals: updated });
     showNotification('Financial goal removed.');
   };
@@ -1000,36 +1054,48 @@ function WealthOSContent() {
     const updated = [...budgets, newBudget];
     setBudgets(updated);
     await localStore.saveBudgets(updated);
-    syncToCloud({ budgets: updated });
     setIsCreateBudgetModalOpen(false);
     showNotification(`Created ${newBudget.category} envelope (${formatINR(newBudget.budgeted)})`);
 
+    let syncedList = updated;
     try {
-      await budgetService.createBudget({
+      const created = await budgetService.createBudget({
         category: newBudget.category,
         budgeted: newBudget.budgeted,
         color: newBudget.color,
       });
+      if (created && created.id) {
+        syncedList = updated.map((b) => (b.id === newBudget.id ? { ...newBudget, id: created.id } : b));
+        setBudgets(syncedList);
+        await localStore.saveBudgets(syncedList);
+      }
     } catch {}
+    syncToCloud({ budgets: syncedList });
   };
 
   const handleCreateGoal = async (newGoal: FinancialGoal) => {
     const updated = [...goals, newGoal];
     setGoals(updated);
     await localStore.saveGoals(updated);
-    syncToCloud({ goals: updated });
     setIsCreateGoalModalOpen(false);
     showNotification(`Strategic goal established: ${newGoal.title}`);
 
+    let syncedList = updated;
     try {
-      await goalsService.createGoal({
+      const created = await goalsService.createGoal({
         title: newGoal.title,
         targetAmount: newGoal.targetAmount,
         currentAmount: newGoal.currentAmount,
         targetYear: newGoal.targetYear,
         category: newGoal.category,
       });
+      if (created && created.id) {
+        syncedList = updated.map((g) => (g.id === newGoal.id ? { ...newGoal, id: created.id } : g));
+        setGoals(syncedList);
+        await localStore.saveGoals(syncedList);
+      }
     } catch {}
+    syncToCloud({ goals: syncedList });
   };
 
   const handleUpdateGoal = async (updatedGoal: FinancialGoal) => {
@@ -1157,6 +1223,8 @@ function WealthOSContent() {
 
   const handleLogout = async () => {
     await clearAuthenticatedSession();
+    await localStore.resetToCleanSlate();
+    deletedIdsRef.current.clear();
     setIsAuthenticated(false);
     setIsEnterpriseDrawerOpen(false);
     setAccounts([]);
@@ -1165,7 +1233,45 @@ function WealthOSContent() {
     setBudgets([]);
     setGoals([]);
     setDocuments([]);
+    setUserName('User');
+    setUserEmail('');
     showNotification('Session revoked. Logged out securely.');
+  };
+
+  const handleToggleBiometric = async (next: boolean) => {
+    setBiometricShieldEnabled(next);
+    try {
+      await AsyncStorage.setItem('@wealthos/biometric_lock_enabled', next ? 'true' : 'false');
+    } catch {}
+    showNotification(next ? 'Biometric enclave lock enabled' : 'Biometric lock disabled on this device');
+  };
+
+  const handleWorkspaceChange = async (wsName: string, wsTenantId?: string) => {
+    setActiveWorkspace(wsName);
+    await AsyncStorage.setItem('@wealthos:v1:workspace', wsName).catch(() => {});
+    if (wsTenantId && isValidUUID(wsTenantId)) {
+      const switched = await workspaceAuthService.switchWorkspace(wsTenantId);
+      if (switched?.access_token) {
+        const prev = await authStorage.getSession().catch(() => null);
+        await setAuthenticatedSession({
+          user: {
+            id: 'active-user',
+            email: userEmail || 'user@wealthos.local',
+            name: userName || 'User',
+          },
+          activeTenant: {
+            id: wsTenantId,
+            name: wsName,
+          },
+          tokens: {
+            accessToken: switched.access_token,
+            refreshToken: prev?.refreshToken || '',
+          },
+        }).catch(() => {});
+        await loadLiveLedgerData();
+      }
+    }
+    showNotification(`Switched tenant workspace to ${wsName}`);
   };
 
   // 1. Session Restoration Loading View
@@ -1250,12 +1356,16 @@ function WealthOSContent() {
         )}
         <AuthScreen
           onUnlock={async (sessionData) => {
+            deletedIdsRef.current.clear();
             setIsAuthenticated(true);
             if (sessionData?.activeTenant?.name) {
               setActiveWorkspace(sessionData.activeTenant.name);
             }
             if (sessionData?.user?.name) {
               setUserName(sessionData.user.name);
+            }
+            if (sessionData?.user?.email) {
+              setUserEmail(sessionData.user.email);
             }
             showNotification('Session authenticated. Loading live ledger...');
             await loadLiveLedgerData();
@@ -1269,15 +1379,16 @@ function WealthOSContent() {
   }
 
   return (
-    <View
-      style={[
-        styles.safeContainer,
-        {
-          paddingTop: topPadding,
-          backgroundColor: theme.colors.surface,
-        },
-      ]}
-    >
+    <BiometricShield enabled={isAuthenticated && biometricShieldEnabled}>
+      <View
+        style={[
+          styles.safeContainer,
+          {
+            paddingTop: topPadding,
+            backgroundColor: theme.colors.surface,
+          },
+        ]}
+      >
       <ExpoStatusBar
         style={isDark ? 'light' : 'dark'}
         backgroundColor={theme.colors.surface}
@@ -1347,6 +1458,7 @@ function WealthOSContent() {
             onBack={() => setActiveScreen('budgets')}
             onShowToast={showNotification}
             totalLiabilities={totalLiabilities}
+            accounts={accounts}
           />
         )}
 
@@ -1357,6 +1469,8 @@ function WealthOSContent() {
             totalAssets={totalAssets}
             totalLiabilities={totalLiabilities}
             netWorth={netWorth}
+            accounts={accounts}
+            holdings={holdings}
           />
         )}
 
@@ -1364,6 +1478,11 @@ function WealthOSContent() {
           <ReportsScreen
             onBack={() => setActiveScreen('overview')}
             onShowToast={showNotification}
+            accounts={accounts}
+            transactions={transactions}
+            holdings={holdings}
+            budgets={budgets}
+            netWorth={netWorth}
           />
         )}
 
@@ -1373,6 +1492,8 @@ function WealthOSContent() {
             onShowToast={showNotification}
             monthlyInflows={monthlyInflows}
             monthlyOutflows={monthlyOutflows}
+            transactions={transactions}
+            accounts={accounts}
           />
         )}
 
@@ -1380,6 +1501,7 @@ function WealthOSContent() {
           <ReconciliationScreen
             onBack={() => setActiveScreen('overview')}
             onShowToast={showNotification}
+            accountsCount={accounts.length}
           />
         )}
 
@@ -1403,12 +1525,15 @@ function WealthOSContent() {
           <SettingsScreen
             onBack={() => setActiveScreen('overview')}
             activeWorkspace={activeWorkspace}
-            onSelectWorkspace={(ws) => {
-              setActiveWorkspace(ws);
-              showNotification(`Switched tenant workspace to ${ws}`);
+            onSelectWorkspace={(ws, tenantId) => {
+              handleWorkspaceChange(ws, tenantId);
             }}
             onShowToast={showNotification}
             onLogout={handleLogout}
+            userName={userName}
+            userEmail={userEmail}
+            biometricEnabled={biometricShieldEnabled}
+            onToggleBiometric={handleToggleBiometric}
           />
         )}
 
@@ -1515,6 +1640,7 @@ function WealthOSContent() {
             <PortfolioScreen
               holdings={holdings}
               onAddInvestment={() => setIsAddInvestmentModalOpen(true)}
+              onImportHolding={handleAddInvestment}
               onShowToast={showNotification}
             />
           </ScrollView>
@@ -1673,7 +1799,8 @@ function WealthOSContent() {
         onClose={() => setIsAddInvestmentModalOpen(false)}
         onSubmit={handleAddInvestment}
       />
-    </View>
+      </View>
+    </BiometricShield>
   );
 }
 
@@ -1698,9 +1825,7 @@ export default function App() {
         <SafeAreaFrameContext.Provider value={staticFrame}>
           <ErrorBoundary>
             <ThemeProvider>
-              <BiometricShield>
-                <WealthOSContent />
-              </BiometricShield>
+              <WealthOSContent />
             </ThemeProvider>
           </ErrorBoundary>
         </SafeAreaFrameContext.Provider>

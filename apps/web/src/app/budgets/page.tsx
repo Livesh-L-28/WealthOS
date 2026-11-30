@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { apiClient } from '@/lib/api';
 import {
   PieChart,
   AlertTriangle,
@@ -83,10 +84,46 @@ export default function BudgetsPage() {
   const [budgets, setBudgets] = useState<BudgetCategory[]>(BUDGET_DATA);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
+  const loadBudgets = useCallback(async () => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('wealthos_web_budgets') : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) setBudgets(parsed);
+      }
+    } catch {}
+
+    if (!apiClient.getAuthToken()) return;
+    try {
+      const res = await (apiClient as any).request('/api/v1/budgets?is_active=true');
+      const items = Array.isArray(res) ? res : res?.data;
+      if (Array.isArray(items) && items.length > 0) {
+        const mapped: BudgetCategory[] = items.map((b: any) => {
+          const allocs = Array.isArray(b.allocations) ? b.allocations : [];
+          const allocSpent = allocs.reduce((s: number, a: any) => s + (parseFloat(a?.spent_amount || '0') || 0), 0);
+          return {
+            id: b.id,
+            category: b.name || 'Budget Envelope',
+            allocated: parseFloat(b.total_amount ?? b.total_budgeted ?? '0') || 0,
+            spent: b.total_spent !== undefined ? parseFloat(b.total_spent || '0') : allocSpent,
+            currency: b.currency || 'INR',
+          };
+        });
+        setBudgets(mapped);
+        localStorage.setItem('wealthos_web_budgets', JSON.stringify(mapped));
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadBudgets();
+  }, [loadBudgets]);
+
   const totalAllocated = budgets.reduce((sum, b) => sum + b.allocated, 0);
   const totalSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
   const overallUtilization = totalAllocated > 0 ? (totalSpent / totalAllocated) * 100 : 0;
   const surplus = totalAllocated - totalSpent;
+  const currentPeriodLabel = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   const budgetTableColumns = [
     { key: 'category', label: 'Budget Envelope' },
@@ -102,24 +139,56 @@ export default function BudgetsPage() {
     allocated: b.allocated,
     spent: b.spent,
     variance: b.allocated - b.spent,
-    ratio: (b.spent / b.allocated) * 100,
+    ratio: b.allocated > 0 ? (b.spent / b.allocated) * 100 : 0,
     status:
       b.spent > b.allocated
         ? 'Exceeded'
-        : b.spent >= b.allocated * 0.85
+        : b.allocated > 0 && b.spent >= b.allocated * 0.85
         ? 'Approaching Limit'
         : 'Within Budget',
   }));
 
-  const handleBudgetCreated = (newB: NewBudgetData) => {
+  const handleBudgetCreated = async (newB: NewBudgetData) => {
+    const tempId = `b-${Date.now()}`;
     const record: BudgetCategory = {
-      id: `b-${Date.now()}`,
+      id: tempId,
       category: newB.category,
       allocated: newB.allocated,
       spent: 0,
       currency: 'INR',
     };
-    setBudgets((prev) => [...prev, record]);
+    const nextList = [...budgets, record];
+    setBudgets(nextList);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('wealthos_web_budgets', JSON.stringify(nextList));
+      }
+    } catch {}
+
+    if (apiClient.getAuthToken()) {
+      try {
+        const now = new Date();
+        const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const endDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+        const res = await (apiClient as any).request('/api/v1/budgets', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newB.category,
+            period_type: 'MONTHLY',
+            start_date: startDate,
+            end_date: endDate,
+            total_amount: Math.max(1, newB.allocated).toFixed(2),
+            currency: 'INR',
+          }),
+        });
+        if (res?.id) {
+          const syncedList = nextList.map((b) => (b.id === tempId ? { ...b, id: res.id } : b));
+          setBudgets(syncedList);
+          localStorage.setItem('wealthos_web_budgets', JSON.stringify(syncedList));
+        }
+      } catch {}
+    }
   };
 
   return (
@@ -131,7 +200,7 @@ export default function BudgetsPage() {
             <h1 className="text-2xl font-bold text-[#0F172A] tracking-tight">Budgets & Envelope Tracking</h1>
             <Badge variant="positive" size="sm">
               <Calendar className="w-3 h-3 mr-1 inline" />
-              November 2026
+              {currentPeriodLabel}
             </Badge>
           </div>
           <p className="text-xs text-[#64748B] mt-1">
@@ -165,7 +234,7 @@ export default function BudgetsPage() {
           <p className="text-2xl font-bold text-[#0F172A] mt-2">
             ₹{totalAllocated.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </p>
-          <p className="text-xs text-[#475569] mt-1">Allocated across 5 active envelopes</p>
+          <p className="text-xs text-[#475569] mt-1">Allocated across {budgets.length} active envelopes</p>
         </Card>
 
         <Card>

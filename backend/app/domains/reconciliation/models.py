@@ -17,7 +17,6 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.domains.accounting.models.reconciliation_record import ReconciliationRecord
 
 
 class ReconciliationSession(Base, UUIDPrimaryKeyMixin, TimestampMixin):

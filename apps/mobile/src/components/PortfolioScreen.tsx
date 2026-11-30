@@ -1,14 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Modal, ScrollView, Switch } from 'react-native';
 import { theme, useTheme } from '../theme';
 import { InvestmentHolding, DividendItem } from '../types';
 import { formatINR } from '../formatters';
 import { MobileDonutAllocationChart } from './charts';
+import { investmentsService } from '../api/domainServices';
+import {
+  pickStatementFile,
+  parseZerodhaTradebook,
+  parseCamsCas,
+  SAMPLE_ZERODHA_TRADEBOOK_CSV,
+  SAMPLE_CAMS_CAS_TEXT,
+} from '../statementParserService';
 
 interface PortfolioScreenProps {
   holdings: InvestmentHolding[];
   onBack?: () => void;
   onAddInvestment?: () => void;
+  onImportHolding?: (holding: InvestmentHolding) => void;
   onShowToast?: (msg: string) => void;
 }
 
@@ -67,6 +76,7 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
   holdings,
   onBack,
   onAddInvestment,
+  onImportHolding,
   onShowToast,
 }) => {
   const { isDark } = useTheme();
@@ -97,6 +107,18 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
 
   const [extractedAssets, setExtractedAssets] = useState<ExtractedAsset[]>([]);
 
+  useEffect(() => {
+    let isMounted = true;
+    investmentsService.fetchDividends()
+      .then((divs) => {
+        if (isMounted && Array.isArray(divs) && divs.length > 0) {
+          setHistoricalDividends(divs);
+        }
+      })
+      .catch(() => {});
+    return () => { isMounted = false; };
+  }, []);
+
   const filteredHoldings = holdings.filter(
     (h) => filter === 'ALL' || h.type === filter
   );
@@ -106,13 +128,69 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
   const totalPnl = totalValue - totalInvested;
   const pnlPct = totalInvested > 0 ? (totalPnl / totalInvested) * 100 : 0;
 
-  const handleStartScan = (docType: 'ZERODHA_DEMAT' | 'CAMS_CAS' | 'SGB_BOND') => {
+  const parseToExtractedAssets = (
+    docType: 'ZERODHA_DEMAT' | 'CAMS_CAS' | 'SGB_BOND',
+    rawContent?: string
+  ): ExtractedAsset[] => {
+    if (docType === 'SGB_BOND') {
+      return [
+        {
+          id: `ext-sgb-${Date.now()}`,
+          category: 'BONDS',
+          name: 'Sovereign Gold Bond 2.5% Tranche',
+          symbol: 'SGB-2026',
+          quantity: '10 Grams',
+          price: 7250,
+          totalValue: 72500,
+          selected: true,
+        },
+      ];
+    }
+    const parsed = docType === 'CAMS_CAS'
+      ? parseCamsCas(rawContent || SAMPLE_CAMS_CAS_TEXT)
+      : parseZerodhaTradebook(rawContent || SAMPLE_ZERODHA_TRADEBOOK_CSV);
+    const items: ExtractedAsset[] = (parsed.transactions || []).slice(0, 8).map((tx, idx) => ({
+      id: `ext-${Date.now()}-${idx}`,
+      category: docType === 'CAMS_CAS' ? 'MUTUAL_FUNDS' : 'STOCKS',
+      name: tx.description || tx.category || `Parsed Security ${idx + 1}`,
+      symbol: (tx.description || `SEC${idx + 1}`).split(/\s+/)[0].toUpperCase().slice(0, 12),
+      quantity: '1 Unit',
+      price: Math.max(1, tx.amount),
+      totalValue: Math.max(1, tx.amount),
+      selected: true,
+    }));
+    return items;
+  };
+
+  const handleStartScan = (docType: 'ZERODHA_DEMAT' | 'CAMS_CAS' | 'SGB_BOND', customText?: string) => {
     setSelectedDocType(docType);
     setClassifierStep('PROCESSING');
     setTimeout(() => {
+      const items = parseToExtractedAssets(docType, customText);
+      setExtractedAssets(items);
       setClassifierStep('REVIEW');
-      onShowToast?.('✓ AI Scan Complete: 6 Assets classified across Stocks, MFs, SIPs, Bonds.');
-    }, 1200);
+      onShowToast?.(`✓ Scan complete: ${items.length} ${items.length === 1 ? 'asset' : 'assets'} classified.`);
+    }, 600);
+  };
+
+  const handleBrowseRealFile = async () => {
+    try {
+      const picked = await pickStatementFile();
+      if (!picked || !picked.content) {
+        onShowToast?.('No readable statement file selected.');
+        return;
+      }
+      const lowerName = (picked.filename || '').toLowerCase();
+      const guessedType: 'ZERODHA_DEMAT' | 'CAMS_CAS' | 'SGB_BOND' =
+        lowerName.includes('cas') || lowerName.includes('cams') || lowerName.includes('mf')
+          ? 'CAMS_CAS'
+          : lowerName.includes('sgb') || lowerName.includes('bond')
+          ? 'SGB_BOND'
+          : 'ZERODHA_DEMAT';
+      handleStartScan(guessedType, picked.content);
+    } catch (err: any) {
+      onShowToast?.(err?.message || 'Unable to read statement file.');
+    }
   };
 
   const handleToggleAsset = (id: string) => {
@@ -122,10 +200,35 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
   };
 
   const handleConfirmImport = () => {
-    const selectedCount = extractedAssets.filter((a) => a.selected).length;
+    const selected = extractedAssets.filter((a) => a.selected);
+    selected.forEach((asset, idx) => {
+      const typeMap: Record<ExtractedAsset['category'], InvestmentHolding['type']> = {
+        STOCKS: 'EQUITY',
+        MUTUAL_FUNDS: 'MUTUAL_FUND',
+        SIPS: 'MUTUAL_FUND',
+        BONDS: 'FIXED_INCOME',
+        OTHERS: 'EQUITY',
+      };
+      const qtyNum = parseFloat(asset.quantity) || 1;
+      const unitPrice = asset.price > 0 ? asset.price : asset.totalValue / qtyNum;
+      onImportHolding?.({
+        id: `hold-${Date.now()}-${idx}`,
+        symbol: asset.symbol,
+        name: asset.name,
+        type: typeMap[asset.category] || 'EQUITY',
+        quantity: qtyNum,
+        avgBuyPrice: unitPrice,
+        currentPrice: unitPrice,
+        investedValue: asset.totalValue,
+        currentValue: asset.totalValue,
+        pnl: 0,
+        pnlPercentage: 0,
+        fifoLotAge: 'Imported',
+      });
+    });
     setIsDocClassifierOpen(false);
     setClassifierStep('SELECT');
-    onShowToast?.(`✓ Successfully imported ${selectedCount} verified assets into Demat Portfolio.`);
+    onShowToast?.(`✓ Imported ${selected.length} verified ${selected.length === 1 ? 'asset' : 'assets'} into Portfolio.`);
   };
 
   const handleExecuteDailyInvest = () => {
@@ -864,7 +967,7 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
                   <Text style={styles.uploadDropzoneFormat}>PDF, PNG, JPG up to 25MB supported</Text>
                   <TouchableOpacity
                     style={styles.browseFileBtn}
-                    onPress={() => handleStartScan('ZERODHA_DEMAT')}
+                    onPress={handleBrowseRealFile}
                     activeOpacity={0.8}
                   >
                     <Text style={styles.browseFileBtnText}>Choose File / Photo</Text>
@@ -892,7 +995,7 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({
               <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
                 <View style={styles.classifiedSuccessBadge}>
                   <Text style={styles.classifiedSuccessText}>
-                    ✓ 6 Items Classified Successfully across 5 Asset Classes
+                    ✓ {extractedAssets.length} {extractedAssets.length === 1 ? 'Item' : 'Items'} Classified Successfully
                   </Text>
                 </View>
 

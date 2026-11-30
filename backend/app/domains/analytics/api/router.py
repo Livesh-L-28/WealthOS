@@ -1,7 +1,6 @@
 """WealthOS Central Financial Analytics & Visualization API Endpoints."""
 
-import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status

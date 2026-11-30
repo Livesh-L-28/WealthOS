@@ -145,8 +145,9 @@ async def operations_dashboard(response: Response):
     outbox_backlog = 0
     if db.get("status") == "healthy":
         try:
-            from app.core.database import get_engine
             from sqlalchemy import text
+
+            from app.core.database import get_engine
 
             eng = get_engine()
             async with eng.connect() as conn:

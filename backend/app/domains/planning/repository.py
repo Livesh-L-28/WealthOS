@@ -1,9 +1,9 @@
 """WealthOS Financial Planning & Forecasting Repository."""
 
 import uuid
-from typing import Sequence
+from collections.abc import Sequence
 
-from sqlalchemy import delete, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 

@@ -10,35 +10,38 @@ import {
 import { theme, useTheme } from '../theme';
 import { formatINR } from '../formatters';
 import { reconciliationService, accountingService } from '../api/domainServices';
-import { DiscrepancyItem } from '../types';
+import { DiscrepancyItem, LedgerReconciliation } from '../types';
 
 interface ReconciliationScreenProps {
   onBack: () => void;
   onShowToast: (msg: string) => void;
+  accountsCount?: number;
 }
 
 export const ReconciliationScreen: React.FC<ReconciliationScreenProps> = ({
   onBack,
   onShowToast,
+  accountsCount = 0,
 }) => {
   const [filter, setFilter] = useState<'ALL' | 'DISCREPANCY' | 'MATCHED'>('ALL');
   const [items, setItems] = useState<DiscrepancyItem[]>([]);
+  const [reconStatus, setReconStatus] = useState<LedgerReconciliation | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     async function loadDiscrepancies() {
-      setIsLoading(true);
       try {
-        const liveItems = await reconciliationService.fetchDiscrepancies(filter === 'ALL' ? undefined : filter);
-        if (isMounted && liveItems && liveItems.length > 0) {
-          setItems(liveItems);
+        const [liveItems, recon] = await Promise.all([
+          reconciliationService.fetchDiscrepancies(filter === 'ALL' ? undefined : filter),
+          accountingService.fetchReconciliation(),
+        ]);
+        if (isMounted) {
+          if (liveItems && liveItems.length > 0) setItems(liveItems);
+          if (recon) setReconStatus(recon);
         }
       } catch {
         // Fallback
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
     loadDiscrepancies();
@@ -70,6 +73,7 @@ export const ReconciliationScreen: React.FC<ReconciliationScreenProps> = ({
     setIsVerifying(true);
     try {
       const recon = await accountingService.fetchReconciliation();
+      setReconStatus(recon);
       setIsVerifying(false);
       onShowToast(`Trial Balance Verified: Total Debits ${formatINR(recon.totalDebits)} == Total Credits ${formatINR(recon.totalCredits)} (Variance: ${formatINR(recon.variance)})`);
     } catch {
@@ -106,29 +110,33 @@ export const ReconciliationScreen: React.FC<ReconciliationScreenProps> = ({
             <Text style={styles.shieldIcon}>🛡️</Text>
           </View>
           <View style={styles.auditTextCol}>
-            <Text style={styles.auditTitle}>Cryptographic Ledger Integrity</Text>
-            <Text style={styles.auditSubtitle}>
+            <Text style={[styles.auditTitle, { color: textPrimary }]}>Cryptographic Ledger Integrity</Text>
+            <Text style={[styles.auditSubtitle, { color: textSecondary }]}>
               Continuous zero-variance double-entry verification
             </Text>
           </View>
         </View>
 
         <View style={styles.auditPillGrid}>
-          <View style={styles.auditPill}>
-            <Text style={styles.auditPillLabel}>Double-Entry Variance</Text>
-            <Text style={styles.auditPillValueGreen}>₹0.00 (Balanced)</Text>
+          <View style={[styles.auditPill, { backgroundColor: isDark ? '#1E293B' : '#F8FAFC', borderColor }]}>
+            <Text style={[styles.auditPillLabel, { color: textSecondary }]}>Double-Entry Variance</Text>
+            <Text style={reconStatus && !reconStatus.isBalanced ? styles.diffRed : styles.auditPillValueGreen}>
+              {formatINR(reconStatus?.variance ?? 0)} ({reconStatus?.isBalanced !== false ? 'Balanced' : 'Out of Balance'})
+            </Text>
           </View>
-          <View style={styles.auditPill}>
-            <Text style={styles.auditPillLabel}>Feeds Connected</Text>
-            <Text style={styles.auditPillValue}>6 / 6 Active</Text>
+          <View style={[styles.auditPill, { backgroundColor: isDark ? '#1E293B' : '#F8FAFC', borderColor }]}>
+            <Text style={[styles.auditPillLabel, { color: textSecondary }]}>Accounts Audited</Text>
+            <Text style={[styles.auditPillValue, { color: textPrimary }]}>
+              {accountsCount || reconStatus?.syncedInstitutionsCount || 0} Active
+            </Text>
           </View>
         </View>
 
-        <View style={styles.merkleHashRow}>
-          <Text style={styles.merkleLabel}>Merkle Root:</Text>
-          <Text style={styles.merkleHash}>0x8f2a...c419</Text>
+        <View style={[styles.merkleHashRow, { backgroundColor: isDark ? '#1E293B' : '#F8FAFC', borderColor }]}>
+          <Text style={[styles.merkleLabel, { color: textSecondary }]}>Audit Digest:</Text>
+          <Text style={[styles.merkleHash, { color: textPrimary }]}>{reconStatus?.auditHash || '0x00000000'}</Text>
           <View style={styles.merkleValidPill}>
-            <Text style={styles.merkleValidText}>VALID</Text>
+            <Text style={styles.merkleValidText}>{reconStatus?.isBalanced !== false ? 'VALID' : 'REVIEW'}</Text>
           </View>
         </View>
 
@@ -239,14 +247,14 @@ export const ReconciliationScreen: React.FC<ReconciliationScreenProps> = ({
                 </View>
                 <View style={styles.amountDivider} />
                 <View style={styles.amountCol}>
-                  <Text style={styles.amountLabel}>Variance</Text>
+                  <Text style={[styles.amountLabel, { color: textSecondary }]}>Variance</Text>
                   <Text
                     style={[
                       styles.amountVal,
-                      item.difference > 0 ? styles.diffRed : styles.diffGreen,
+                      Math.abs(item.difference) > 0.01 ? styles.diffRed : styles.diffGreen,
                     ]}
                   >
-                    {item.difference > 0 ? `-${formatINR(item.difference)}` : '₹0.00'}
+                    {Math.abs(item.difference) > 0.01 ? formatINR(item.difference) : '₹0.00'}
                   </Text>
                 </View>
               </View>

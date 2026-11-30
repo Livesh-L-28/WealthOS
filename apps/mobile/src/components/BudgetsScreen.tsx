@@ -80,11 +80,39 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
   const textPrimary = isDark ? '#F8FAFC' : '#0F172A';
   const textSecondary = isDark ? '#94A3B8' : '#64748B';
 
-  const totalBudgeted = budgets.reduce((s, b) => s + b.budgeted, 0);
-  const totalSpent = budgets.reduce((s, b) => s + b.spent, 0);
+  // Compute live envelope burn from recorded DEBIT transactions when envelope spent is not pre-aggregated
+  const computedBudgets = React.useMemo(() => {
+    const debitTxs = transactions.filter((t) => t.type === 'DEBIT');
+    return budgets.map((env) => {
+      const catLower = env.category.toLowerCase();
+      const matchedTxSpent = debitTxs
+        .filter((t) => {
+          const txCat = (t.category || '').toLowerCase();
+          const txTitle = (t.title || '').toLowerCase();
+          return (
+            txCat === catLower ||
+            catLower.includes(txCat) ||
+            txCat.includes(catLower) ||
+            catLower.split(/[\s&/]+/).some((w) => w.length > 2 && (txCat.includes(w) || txTitle.includes(w)))
+          );
+        })
+        .reduce((sum, t) => sum + (Number.isFinite(t.amount) ? t.amount : 0), 0);
+      return {
+        ...env,
+        spent: Math.max(env.spent || 0, matchedTxSpent),
+      };
+    });
+  }, [budgets, transactions]);
+
+  const now = new Date();
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const monthShort = now.toLocaleDateString('en-US', { month: 'short' });
+  const daysRemainingInMonth = Math.max(1, lastDay - now.getDate() + 1);
+
+  const totalBudgeted = computedBudgets.reduce((s, b) => s + (b.budgeted || 0), 0);
+  const totalSpent = computedBudgets.reduce((s, b) => s + (b.spent || 0), 0);
   const remainingBuffer = totalBudgeted - totalSpent;
   const utilizationPct = totalBudgeted > 0 ? (totalSpent / totalBudgeted) * 100 : 0;
-  const daysRemainingInMonth = 21; // MTD cycle projection
   const safeDailySpend = remainingBuffer > 0 ? Math.round(remainingBuffer / daysRemainingInMonth) : 0;
 
   return (
@@ -179,8 +207,10 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
           <View style={[styles.utilizationCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.cardHeaderRow}>
           <View style={styles.cardHeaderLeft}>
-            <Text style={styles.cardLabel}>MONTHLY BUDGET UTILIZATION</Text>
-            <Text style={styles.cycleSubtext}>Cycle: Nov 01 – Nov 30 (21 days left)</Text>
+            <Text style={[styles.cardLabel, { color: textSecondary }]}>MONTHLY BUDGET UTILIZATION</Text>
+            <Text style={[styles.cycleSubtext, { color: textSecondary }]}>
+              Cycle: {monthShort} 01 – {monthShort} {lastDay} ({daysRemainingInMonth} {daysRemainingInMonth === 1 ? 'day' : 'days'} left)
+            </Text>
           </View>
           <View
             style={[
@@ -209,8 +239,8 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
 
         {/* Big Consumed Value */}
         <View style={styles.amountDisplayRow}>
-          <Text style={styles.bigSpentVal}>{formatINR(totalSpent)}</Text>
-          <Text style={styles.totalBudgetedText}> / {formatINR(totalBudgeted)}</Text>
+          <Text style={[styles.bigSpentVal, { color: textPrimary }]}>{formatINR(totalSpent)}</Text>
+          <Text style={[styles.totalBudgetedText, { color: textSecondary }]}> / {formatINR(totalBudgeted)}</Text>
         </View>
 
         {/* Dual-Tone Capsule Progress Track */}
@@ -232,16 +262,16 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
         </View>
 
         {/* Safe Remaining Metrics Strip */}
-        <View style={styles.safeStrip}>
+        <View style={[styles.safeStrip, { borderTopColor: borderColor }]}>
           <View style={styles.safeStripItem}>
-            <Text style={styles.safeStripLabel}>Safe Remaining Spend</Text>
-            <Text style={styles.safeStripValue}>
+            <Text style={[styles.safeStripLabel, { color: textSecondary }]}>Safe Remaining Spend</Text>
+            <Text style={[styles.safeStripValue, { color: textPrimary }]}>
               {formatINR(Math.max(0, remainingBuffer))}
             </Text>
           </View>
-          <View style={styles.safeStripDivider} />
+          <View style={[styles.safeStripDivider, { backgroundColor: borderColor }]} />
           <View style={styles.safeStripItem}>
-            <Text style={styles.safeStripLabel}>Recommended Daily Cap</Text>
+            <Text style={[styles.safeStripLabel, { color: textSecondary }]}>Recommended Daily Cap</Text>
             <Text style={styles.safeStripDaily}>
               {formatINR(safeDailySpend)} / day
             </Text>
@@ -252,8 +282,8 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
       {/* 2. Monthly Spending Envelopes Section */}
       <View style={styles.sectionHeaderRow}>
         <View style={{ flex: 1, marginRight: 8 }}>
-          <Text style={styles.sectionHeaderTitle}>MONTHLY SPENDING ENVELOPES</Text>
-          <Text style={styles.sectionHeaderSub}>Zero-based envelope accounting with live burn</Text>
+          <Text style={[styles.sectionHeaderTitle, { color: textSecondary }]}>MONTHLY SPENDING ENVELOPES</Text>
+          <Text style={[styles.sectionHeaderSub, { color: textSecondary }]}>Zero-based envelope accounting with live burn</Text>
         </View>
         <View style={styles.headerButtonsRow}>
           {onAddEnvelope && (
@@ -279,11 +309,11 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
         </View>
       </View>
 
-      {budgets.length === 0 ? (
-        <View style={styles.emptyContainer}>
+      {computedBudgets.length === 0 ? (
+        <View style={[styles.emptyContainer, { backgroundColor: cardBg, borderColor }]}>
           <Text style={styles.emptyEmoji}>🎯</Text>
-          <Text style={styles.emptyTitle}>No Budgets Configured</Text>
-          <Text style={styles.emptySubtitle}>
+          <Text style={[styles.emptyTitle, { color: textPrimary }]}>No Budgets Configured</Text>
+          <Text style={[styles.emptySubtitle, { color: textSecondary }]}>
             Create category spending envelopes to control monthly burn rate and track remaining buffer.
           </Text>
           {onAddEnvelope && (
@@ -298,9 +328,9 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
         </View>
       ) : (
         <View style={styles.envelopesList}>
-          {budgets.map((env) => {
-            const pct = Math.min(100, (env.spent / env.budgeted) * 100);
-            const isOver = env.spent >= env.budgeted;
+          {computedBudgets.map((env) => {
+            const pct = env.budgeted > 0 ? Math.min(100, (env.spent / env.budgeted) * 100) : 0;
+            const isOver = env.budgeted > 0 && env.spent >= env.budgeted;
             const isWarning = !isOver && pct >= 85;
             const remaining = Math.max(0, env.budgeted - env.spent);
             const emoji = CATEGORY_EMOJIS[env.category] || '📦';
@@ -308,7 +338,7 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
             return (
               <TouchableOpacity
                 key={env.id}
-                style={[styles.envelopeCard, isOver && styles.envelopeCardOver]}
+                style={[styles.envelopeCard, { backgroundColor: cardBg, borderColor }, isOver && styles.envelopeCardOver]}
                 onPress={() => setSelectedEnv(env)}
                 activeOpacity={0.8}
               >
@@ -319,8 +349,8 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
                       <Text style={styles.categoryAvatarEmoji}>{emoji}</Text>
                     </View>
                     <View>
-                      <Text style={styles.categoryName}>{env.category}</Text>
-                      <Text style={styles.envelopeSubtext}>
+                      <Text style={[styles.categoryName, { color: textPrimary }]}>{env.category}</Text>
+                      <Text style={[styles.envelopeSubtext, { color: textSecondary }]}>
                         {isOver ? 'Limit reached' : `${formatINR(remaining)} buffer`}
                       </Text>
                     </View>
@@ -328,9 +358,9 @@ export const BudgetsScreen: React.FC<BudgetsScreenProps> = ({
 
                   {/* Amounts Ratio */}
                   <View style={styles.ratioCol}>
-                    <Text style={styles.envelopeRatio}>
+                    <Text style={[styles.envelopeRatio, { color: textPrimary }]}>
                       {formatINR(env.spent)}
-                      <Text style={styles.envelopeAllocated}> / {formatINR(env.budgeted)}</Text>
+                      <Text style={[styles.envelopeAllocated, { color: textSecondary }]}> / {formatINR(env.budgeted)}</Text>
                     </Text>
                     <View
                       style={[

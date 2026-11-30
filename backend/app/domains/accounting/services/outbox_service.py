@@ -137,7 +137,7 @@ class OutboxService:
             OutboxEvent.processed_at < cutoff,
         )
         res = await session.execute(stmt)
-        deleted_count = res.rowcount or 0
+        deleted_count = int(getattr(res, "rowcount", 0) or 0)
         if deleted_count > 0:
             logger.info(f"Purged {deleted_count} published outbox events older than {retention_days} days")
         return deleted_count

@@ -12,13 +12,18 @@ import {
 import { theme, useTheme } from '../theme';
 import { config, setRuntimeApiUrl } from '../config';
 import { localStore } from '../storage/localStore';
+import { workspaceAuthService } from '../api/domainServices';
 
 interface SettingsScreenProps {
   onBack: () => void;
   activeWorkspace: string;
-  onSelectWorkspace: (ws: string) => void;
+  onSelectWorkspace: (ws: string, tenantId?: string) => void;
   onShowToast: (msg: string) => void;
   onLogout?: () => void;
+  userName?: string;
+  userEmail?: string;
+  biometricEnabled?: boolean;
+  onToggleBiometric?: (next: boolean) => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -27,24 +32,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onSelectWorkspace,
   onShowToast,
   onLogout,
+  userName = 'User',
+  userEmail = '',
+  biometricEnabled: propBiometricEnabled = true,
+  onToggleBiometric,
 }) => {
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark } = useTheme();
   const cardBg = isDark ? '#111827' : '#FFFFFF';
   const borderColor = isDark ? '#1E293B' : '#E2E8F0';
   const canvasBg = isDark ? '#0B0F19' : '#F8FAFC';
   const textPrimary = isDark ? '#F8FAFC' : '#0F172A';
   const textSecondary = isDark ? '#94A3B8' : '#64748B';
 
-  const [biometricsEnabled, setBiometricsEnabled] = useState(true);
+  const [biometricsEnabled, setBiometricsEnabled] = useState(propBiometricEnabled);
   const [offlineSync, setOfflineSync] = useState(true);
   const [pushAlerts, setPushAlerts] = useState(true);
 
   // Server endpoint & diagnostic state
   const [serverUrl, setServerUrl] = useState<string>(config.apiUrl);
   const [pingStatus, setPingStatus] = useState<'IDLE' | 'TESTING' | 'SUCCESS' | 'FAILED'>('IDLE');
-  const [pingLatency, setPingLatency] = useState<number | null>(null);
   const [pingMessage, setPingMessage] = useState<string>('');
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [workspaces, setWorkspaces] = useState<Array<{ tenant_id: string; tenant_name: string; role: string }>>([]);
+  const [sessions, setSessions] = useState<any[]>([]);
+
+  useEffect(() => {
+    setBiometricsEnabled(propBiometricEnabled);
+  }, [propBiometricEnabled]);
 
   useEffect(() => {
     let isMounted = true;
@@ -53,6 +67,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         setServerUrl(saved);
         setRuntimeApiUrl(saved);
       }
+    });
+    Promise.all([
+      workspaceAuthService.fetchWorkspaces().catch(() => []),
+      workspaceAuthService.fetchSessions().catch(() => []),
+      workspaceAuthService.fetchAuditLogs().catch(() => []),
+    ]).then(([wsList, sessList, logList]) => {
+      if (!isMounted) return;
+      if (wsList.length > 0) setWorkspaces(wsList);
+      if (sessList.length > 0) setSessions(sessList);
+      if (logList.length > 0) setAuditLogs(logList);
     });
     return () => { isMounted = false; };
   }, []);
@@ -72,18 +96,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       const latency = Date.now() - startTime;
       if (res.ok || res.status === 503) {
         setPingStatus('SUCCESS');
-        setPingLatency(latency);
         setPingMessage(`Online (${latency}ms)`);
         onShowToast(`Backend reachable: ${latency}ms latency`);
       } else {
         setPingStatus('FAILED');
-        setPingLatency(latency);
         setPingMessage(`Server returned HTTP ${res.status}`);
         onShowToast(`Server error: HTTP ${res.status}`);
       }
     } catch (err: any) {
       setPingStatus('FAILED');
-      setPingLatency(null);
       setPingMessage('Unreachable (Offline or timeout)');
       onShowToast('Could not reach backend at ' + cleanUrl);
     }
@@ -99,12 +120,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleToggleBiometrics = (val: boolean) => {
     setBiometricsEnabled(val);
-    onShowToast(
-      val
-        ? 'Hardware KeyStore Biometric Guard Enabled'
-        : 'Biometric Guard Disabled (Passcode Required)'
-    );
+    if (onToggleBiometric) {
+      onToggleBiometric(val);
+    } else {
+      onShowToast(
+        val
+          ? 'Hardware KeyStore Biometric Guard Enabled'
+          : 'Biometric Guard Disabled (Passcode Required)'
+      );
+    }
   };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    const ok = await workspaceAuthService.revokeSession(sessionId);
+    if (ok) {
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      onShowToast('Session revoked cleanly.');
+    } else {
+      onShowToast('Unable to revoke session right now.');
+    }
+  };
+
+  const displayInitials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('') || 'U';
 
   return (
     <ScrollView
@@ -130,8 +172,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <Text style={styles.lockIcon}>🛡️</Text>
           </View>
           <View style={styles.heroTextCol}>
-            <Text style={styles.heroTitle}>Hardware SecureStore Enclave</Text>
-            <Text style={styles.heroSub}>
+            <Text style={[styles.heroTitle, { color: textPrimary }]}>Hardware SecureStore Enclave</Text>
+            <Text style={[styles.heroSub, { color: textSecondary }]}>
               Android KeyStore / iOS Secure Enclave hardware custody
             </Text>
           </View>
@@ -139,8 +181,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <View style={styles.switchRow}>
           <View style={styles.switchTextCol}>
-            <Text style={styles.switchTitle}>Biometric Authentication</Text>
-            <Text style={styles.switchSub}>
+            <Text style={[styles.switchTitle, { color: textPrimary }]}>Biometric Authentication</Text>
+            <Text style={[styles.switchSub, { color: textSecondary }]}>
               Require Fingerprint or Face Unlock to access ledger
             </Text>
           </View>
@@ -152,12 +194,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           />
         </View>
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: borderColor }]} />
 
         <View style={styles.switchRow}>
           <View style={styles.switchTextCol}>
-            <Text style={styles.switchTitle}>Deterministic Offline Ingestion</Text>
-            <Text style={styles.switchSub}>
+            <Text style={[styles.switchTitle, { color: textPrimary }]}>Deterministic Offline Ingestion</Text>
+            <Text style={[styles.switchSub, { color: textSecondary }]}>
               Queue mutations securely when network drops
             </Text>
           </View>
@@ -169,12 +211,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           />
         </View>
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: borderColor }]} />
 
         <View style={styles.switchRow}>
           <View style={styles.switchTextCol}>
-            <Text style={styles.switchTitle}>Discrepancy Push Alerts</Text>
-            <Text style={styles.switchSub}>
+            <Text style={[styles.switchTitle, { color: textPrimary }]}>Discrepancy Push Alerts</Text>
+            <Text style={[styles.switchSub, { color: textSecondary }]}>
               Immediate alert on bank feed variance {'>'} ₹100
             </Text>
           </View>
@@ -209,10 +251,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </View>
       </View>
 
-      <View style={styles.serverCard}>
-        <Text style={styles.serverInputLabel}>FASTAPI BACKEND ENDPOINT</Text>
+      <View style={[styles.serverCard, { backgroundColor: cardBg, borderColor }]}>
+        <Text style={[styles.serverInputLabel, { color: textSecondary }]}>FASTAPI BACKEND ENDPOINT</Text>
         <TextInput
-          style={styles.serverInput}
+          style={[styles.serverInput, { color: textPrimary, borderColor, backgroundColor: isDark ? '#0F172A' : '#F8FAFC' }]}
           value={serverUrl}
           onChangeText={setServerUrl}
           placeholder="http://192.168.31.228:8000"
@@ -275,31 +317,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Workspace Switcher */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>ACTIVE TENANT WORKSPACE</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>ACTIVE TENANT WORKSPACE</Text>
       </View>
 
-      <View style={styles.workspacesCard}>
-        {[
-          { name: 'Family Office', desc: 'Primary multi-member trust & joint wealth' },
-          { name: 'Personal Holdings', desc: 'Private individual investment ledger' },
-          { name: 'Business Treasury', desc: 'Corporate operating cash flow & taxes' },
-        ].map((ws, i) => {
+      <View style={[styles.workspacesCard, { backgroundColor: cardBg, borderColor }]}>
+        {(workspaces.length > 0
+          ? workspaces.map((w) => ({
+              id: w.tenant_id,
+              name: w.tenant_name,
+              desc: `Role: ${w.role || 'MEMBER'}`,
+            }))
+          : [
+              { id: undefined, name: activeWorkspace || 'Personal', desc: 'Current active ledger workspace' },
+            ]
+        ).map((ws, i) => {
           const isSelected = activeWorkspace === ws.name;
           return (
             <TouchableOpacity
-              key={ws.name}
-              style={[styles.wsRow, i > 0 && styles.wsRowBorder]}
+              key={ws.id || ws.name}
+              style={[styles.wsRow, i > 0 && [styles.wsRowBorder, { borderTopColor: borderColor }]]}
               onPress={() => {
-                onSelectWorkspace(ws.name);
-                onShowToast(`Switched active workspace to ${ws.name}`);
+                onSelectWorkspace(ws.name, ws.id);
               }}
               activeOpacity={0.7}
             >
               <View style={styles.wsInfoCol}>
-                <Text style={[styles.wsName, isSelected && styles.wsNameActive]}>
+                <Text style={[styles.wsName, { color: textPrimary }, isSelected && styles.wsNameActive]}>
                   {ws.name}
                 </Text>
-                <Text style={styles.wsDesc}>{ws.desc}</Text>
+                <Text style={[styles.wsDesc, { color: textSecondary }]}>{ws.desc}</Text>
               </View>
               {isSelected ? (
                 <View style={styles.activeCheckPill}>
@@ -315,78 +361,100 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Active Device Sessions */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>ACTIVE AUTHORIZED SESSIONS</Text>
-        <Text style={styles.sectionSub}>2 Devices</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>ACTIVE AUTHORIZED SESSIONS</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>
+          {sessions.length > 0 ? `${sessions.length} ${sessions.length === 1 ? 'Session' : 'Sessions'}` : 'Current Device'}
+        </Text>
       </View>
 
-      <View style={styles.sessionsCard}>
-        <View style={styles.sessionItem}>
-          <View style={styles.deviceIconBox}>
-            <Text style={styles.deviceIcon}>📱</Text>
-          </View>
-          <View style={styles.sessionTextCol}>
-            <View style={styles.sessionTitleRow}>
-              <Text style={styles.deviceName}>Android Pixel 8 Pro</Text>
-              <View style={styles.currentDevicePill}>
-                <Text style={styles.currentDeviceText}>THIS DEVICE</Text>
+      <View style={[styles.sessionsCard, { backgroundColor: cardBg, borderColor }]}>
+        {sessions.length === 0 ? (
+          <View style={styles.sessionItem}>
+            <View style={styles.deviceIconBox}>
+              <Text style={styles.deviceIcon}>📱</Text>
+            </View>
+            <View style={styles.sessionTextCol}>
+              <View style={styles.sessionTitleRow}>
+                <Text style={[styles.deviceName, { color: textPrimary }]}>Current Device Session</Text>
+                <View style={styles.currentDevicePill}>
+                  <Text style={styles.currentDeviceText}>THIS DEVICE</Text>
+                </View>
               </View>
+              <Text style={[styles.sessionMeta, { color: textSecondary }]}>
+                Authenticated local keyStore enclave
+              </Text>
             </View>
-            <Text style={styles.sessionMeta}>
-              Bengaluru, IN • KeyStore Hardware Token #WOS-PIXEL8
-            </Text>
           </View>
-        </View>
-
-        <View style={styles.sessionDivider} />
-
-        <View style={styles.sessionItem}>
-          <View style={styles.deviceIconBox}>
-            <Text style={styles.deviceIcon}>💻</Text>
-          </View>
-          <View style={styles.sessionTextCol}>
-            <View style={styles.sessionTitleRow}>
-              <Text style={styles.deviceName}>MacBook Pro M3 (Web Client)</Text>
-              <TouchableOpacity
-                onPress={() => onShowToast('Revoked MacBook Pro web session')}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.revokeText}>Revoke</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.sessionMeta}>
-              192.168.1.42 • Chrome Browser • Active 12m ago
-            </Text>
-          </View>
-        </View>
+        ) : (
+          sessions.map((sess, idx) => (
+            <React.Fragment key={sess.id || idx}>
+              {idx > 0 && <View style={[styles.sessionDivider, { backgroundColor: borderColor }]} />}
+              <View style={styles.sessionItem}>
+                <View style={styles.deviceIconBox}>
+                  <Text style={styles.deviceIcon}>
+                    {(sess.device_name || sess.user_agent || '').toLowerCase().includes('mobile') || (sess.device_name || '').toLowerCase().includes('android') ? '📱' : '💻'}
+                  </Text>
+                </View>
+                <View style={styles.sessionTextCol}>
+                  <View style={styles.sessionTitleRow}>
+                    <Text style={[styles.deviceName, { color: textPrimary }]} numberOfLines={1}>
+                      {sess.device_name || sess.user_agent || 'Authenticated Client'}
+                    </Text>
+                    {sess.is_current ? (
+                      <View style={styles.currentDevicePill}>
+                        <Text style={styles.currentDeviceText}>THIS DEVICE</Text>
+                      </View>
+                    ) : (
+                      <TouchableOpacity onPress={() => handleRevokeSession(sess.id)} activeOpacity={0.7}>
+                        <Text style={styles.revokeText}>Revoke</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <Text style={[styles.sessionMeta, { color: textSecondary }]}>
+                    {sess.ip_address || 'Secure IP'} • {sess.last_active_at ? String(sess.last_active_at).split('T')[0] : 'Active'}
+                  </Text>
+                </View>
+              </View>
+            </React.Fragment>
+          ))
+        )}
       </View>
 
       {/* Cryptographic Audit Trail Log */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>CRYPTOGRAPHIC AUDIT LOG</Text>
-        <Text style={styles.sectionSub}>Immutable</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>CRYPTOGRAPHIC AUDIT LOG</Text>
+        <Text style={[styles.sectionSub, { color: textSecondary }]}>{auditLogs.length} Events</Text>
       </View>
 
-      <View style={styles.auditLogCard}>
+      <View style={[styles.auditLogCard, { backgroundColor: cardBg, borderColor }]}>
         {auditLogs.length === 0 ? (
           <View style={{ padding: 24, alignItems: 'center' }}>
             <Text style={{ fontSize: 24, marginBottom: 8 }}>🔒</Text>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.textPrimary, marginBottom: 4 }}>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: textPrimary, marginBottom: 4 }}>
               Cryptographic Hash Chain Initialized
             </Text>
-            <Text style={{ fontSize: 11, color: theme.colors.textSecondary, textAlign: 'center', lineHeight: 16 }}>
+            <Text style={{ fontSize: 11, color: textSecondary, textAlign: 'center', lineHeight: 16 }}>
               Every financial mutation and double-entry transaction generates an immutable SHA-256 block here.
             </Text>
           </View>
         ) : (
-          auditLogs.map((item, i) => (
-            <View key={item.id} style={[styles.auditLogRow, i > 0 && styles.auditLogRowBorder]}>
+          auditLogs.slice(0, 15).map((item, i) => (
+            <View key={item.id || i} style={[styles.auditLogRow, i > 0 && [styles.auditLogRowBorder, { borderTopColor: borderColor }]]}>
               <View style={styles.auditLogTop}>
-                <Text style={styles.auditActor}>{item.actor}</Text>
-                <Text style={styles.auditTime}>{item.timestamp}</Text>
+                <Text style={[styles.auditActor, { color: textPrimary }]}>{item.actor_email || item.actor || 'System'}</Text>
+                <Text style={[styles.auditTime, { color: textSecondary }]}>
+                  {item.created_at ? String(item.created_at).replace('T', ' ').slice(0, 16) : item.timestamp || 'Recent'}
+                </Text>
               </View>
-              <Text style={styles.auditAction}>{item.action}</Text>
-              <Text style={styles.auditDetails}>{item.details}</Text>
-              <Text style={styles.auditHashText}>Hash: {item.hash}</Text>
+              <Text style={styles.auditAction}>{item.action || item.event_type}</Text>
+              {Boolean(item.details || item.resource_type) && (
+                <Text style={[styles.auditDetails, { color: textSecondary }]}>
+                  {typeof item.details === 'string' ? item.details : item.resource_type || 'Ledger event'}
+                </Text>
+              )}
+              {Boolean(item.hash || item.correlation_id) && (
+                <Text style={styles.auditHashText}>Ref: {item.hash || item.correlation_id}</Text>
+              )}
             </View>
           ))
         )}
@@ -394,18 +462,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Account & Session Security / Logout */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>ACCOUNT & ACTIVE SESSION</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>ACCOUNT & ACTIVE SESSION</Text>
       </View>
 
-      <View style={styles.sessionLogoutCard}>
+      <View style={[styles.sessionLogoutCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.sessionUserRow}>
           <View style={styles.sessionAvatar}>
-            <Text style={styles.sessionAvatarText}>LS</Text>
+            <Text style={styles.sessionAvatarText}>{displayInitials}</Text>
           </View>
           <View style={styles.sessionInfoCol}>
-            <Text style={styles.sessionUserName}>Livesh Sharma</Text>
-            <Text style={styles.sessionUserEmail}>livesh.test@wealthos.internal</Text>
-            <Text style={styles.sessionUserRole}>Role: Owner &bull; {activeWorkspace}</Text>
+            <Text style={[styles.sessionUserName, { color: textPrimary }]}>{userName}</Text>
+            <Text style={[styles.sessionUserEmail, { color: textSecondary }]}>
+              {userEmail || 'Verified Session Enclave'}
+            </Text>
+            <Text style={[styles.sessionUserRole, { color: textSecondary }]}>
+              Workspace &bull; {activeWorkspace}
+            </Text>
           </View>
         </View>
 

@@ -17,6 +17,7 @@ import {
   Platform,
 } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logger } from '../logger';
 
 interface BiometricShieldProps {
@@ -25,7 +26,7 @@ interface BiometricShieldProps {
 }
 
 const AUTO_LOCK_TIMEOUT_MS = 30 * 1000; // 30 seconds
-const DEFAULT_PIN = '1234';
+const PIN_STORAGE_KEY = '@wealthos/app_pin';
 
 export const BiometricShield: React.FC<BiometricShieldProps> = ({
   children,
@@ -35,10 +36,26 @@ export const BiometricShield: React.FC<BiometricShieldProps> = ({
   const [hasBiometrics, setHasBiometrics] = useState(false);
   const [biometricType, setBiometricType] = useState<string>('Biometrics');
   const [enteredPin, setEnteredPin] = useState('');
+  const [configuredPin, setConfiguredPin] = useState<string | null>(null);
   const [pinError, setPinError] = useState(false);
   const [isInBackground, setIsInBackground] = useState(false);
 
   const backgroundTimestampRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      setIsLocked(false);
+      setIsInBackground(false);
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(PIN_STORAGE_KEY)
+      .then((val) => {
+        if (val && val.length === 4) setConfiguredPin(val);
+      })
+      .catch(() => {});
+  }, []);
 
   // Check hardware biometric capabilities on mount
   useEffect(() => {
@@ -99,7 +116,7 @@ export const BiometricShield: React.FC<BiometricShieldProps> = ({
         } else if (nextState === 'active') {
           setIsInBackground(false);
           const lastBg = backgroundTimestampRef.current;
-          if (enabled && lastBg && Date.now() - lastBg > AUTO_LOCK_TIMEOUT_MS) {
+          if (enabled && (hasBiometrics || configuredPin) && lastBg && Date.now() - lastBg > AUTO_LOCK_TIMEOUT_MS) {
             setIsLocked(true);
             triggerBiometricAuth().catch(() => {});
           }
@@ -116,9 +133,9 @@ export const BiometricShield: React.FC<BiometricShieldProps> = ({
         sub?.remove?.();
       } catch {}
     };
-  }, [enabled, triggerBiometricAuth]);
+  }, [enabled, hasBiometrics, configuredPin, triggerBiometricAuth]);
 
-  // Handle PIN Keypad Press
+  // Handle PIN Keypad Press (only validates against user-configured PIN, never a hardcoded default)
   const handleKeyPress = (num: string) => {
     if (enteredPin.length < 4) {
       const nextPin = enteredPin + num;
@@ -126,7 +143,7 @@ export const BiometricShield: React.FC<BiometricShieldProps> = ({
       setPinError(false);
 
       if (nextPin.length === 4) {
-        if (nextPin === DEFAULT_PIN) {
+        if (configuredPin && nextPin === configuredPin) {
           setTimeout(() => {
             setIsLocked(false);
             setEnteredPin('');

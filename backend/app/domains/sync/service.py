@@ -5,7 +5,9 @@ import hashlib
 import json
 import uuid
 from typing import Any
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.logging import get_logger
 
 logger = get_logger("wealthos.sync")
@@ -28,8 +30,8 @@ class SyncService:
     ) -> dict[str, Any]:
         """Establish an authenticated, tenant-scoped synchronization session."""
         session_id = f"sync-sess-{uuid.uuid4().hex}"
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        cursor = f"cur-{int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}"
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
+        cursor = f"cur-{int(datetime.datetime.now(datetime.UTC).timestamp() * 1000)}"
 
         _SYNC_SESSIONS[session_id] = {
             "session_id": session_id,
@@ -62,7 +64,7 @@ class SyncService:
         self, tenant_id: str, user_id: str, session_id: str, operations: list[Any]
     ) -> dict[str, Any]:
         """Process an ordered batch of offline operations with strict idempotency and conflict detection."""
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         accepted: list[str] = []
         rejected: list[dict[str, Any]] = []
         conflicts: list[dict[str, Any]] = []
@@ -197,7 +199,7 @@ class SyncService:
                     "Invalid conflict resolution: CLIENT_WIN cannot post to a CLOSED account. Server remains authoritative."
                 )
 
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         del _ACTIVE_CONFLICTS[conflict_id]
 
         logger.info(
@@ -213,8 +215,8 @@ class SyncService:
 
     async def get_delta(self, tenant_id: str, since_cursor: str | None = None) -> dict[str, Any]:
         """Return chronological incremental server changes since cursor."""
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        next_cursor = f"cur-{int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}"
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
+        next_cursor = f"cur-{int(datetime.datetime.now(datetime.UTC).timestamp() * 1000)}"
 
         # Delta stream contains recent ledger, account or budget changes
         changes: list[dict[str, Any]] = [
@@ -238,7 +240,7 @@ class SyncService:
         self, tenant_id: str, user_id: str, device_id: str, device_name: str, platform: str, app_version: str
     ) -> dict[str, Any]:
         """Register a client device for push updates and remote revocation tracking."""
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         device_key = f"{tenant_id}:{device_id}"
 
         _REGISTERED_DEVICES[device_key] = {
@@ -268,7 +270,7 @@ class SyncService:
         if not device or device["tenant_id"] != tenant_id:
             raise ValueError(f"Device {device_id} not registered for active tenant")
 
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         device["status"] = "REVOKED"
         device["revoked_at"] = now_iso
 
@@ -287,7 +289,7 @@ class SyncService:
 
     async def save_ledger_snapshot(self, tenant_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
         """Save complete tenant ledger state (accounts, txs, budgets, goals, holdings) for cross-device sync."""
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         snapshot["updated_at"] = now_iso
         snapshot["tenant_id"] = tenant_id
 
@@ -331,7 +333,7 @@ class SyncService:
             "budgets": [],
             "goals": [],
             "holdings": [],
-            "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
         }
 
 

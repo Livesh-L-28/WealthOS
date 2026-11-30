@@ -19,4 +19,18 @@ if (typeof window !== 'undefined') {
   if (tenantId) {
     apiClient.setTenantId(tenantId);
   }
+  apiClient.setOnTokenRefresh(async () => {
+    try {
+      const res = await apiClient.refreshToken();
+      if (res.success && res.data?.access_token) {
+        localStorage.setItem('wealthos_access_token', res.data.access_token);
+        document.cookie = `wealthos_access_token=${res.data.access_token}; path=/; max-age=86400; SameSite=Lax;`;
+        document.cookie = `access_token=${res.data.access_token}; path=/; max-age=86400; SameSite=Lax;`;
+        return res.data.access_token;
+      }
+    } catch {
+      // Ignore refresh failure
+    }
+    return null;
+  });
 }

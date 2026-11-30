@@ -3,7 +3,6 @@
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy import (
     Date,
@@ -13,15 +12,16 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
 # Re-use existing unified models for forecast_runs and financial_scenarios
-from app.domains.cash.models import FinancialScenario, ForecastRun
+from app.domains.cash.models import FinancialScenario as FinancialScenario
+from app.domains.cash.models import ForecastRun as ForecastRun
 
 
 class FinancialGoal(Base, UUIDPrimaryKeyMixin, TimestampMixin):

@@ -27,7 +27,6 @@ from app.domains.identity.schemas import (
     MFAEnrollResponse,
     MFAVerifyEnrollmentRequest,
     OTPSendRequest,
-    OTPSendResponse,
     OTPVerifyRequest,
     RefreshTokenRequest,
     RegisterRequest,

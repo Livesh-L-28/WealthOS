@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
   Filter,
@@ -21,6 +22,7 @@ import { Badge } from '@/components/ui/Badge';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AddTransactionModal, NewTransactionData } from '@/components/modals/AddTransactionModal';
+import { apiClient } from '@/lib/api';
 
 interface TransactionRecord {
   id: string;
@@ -35,12 +37,67 @@ interface TransactionRecord {
 }
 
 const INITIAL_TRANSACTIONS: TransactionRecord[] = [];
+const TX_STORAGE_KEY = 'wealthos_web_transactions';
 
 export default function TransactionsPage() {
+  const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const [transactions, setTransactions] = useState<TransactionRecord[]>(INITIAL_TRANSACTIONS);
   const [filterType, setFilterType] = useState<'ALL' | 'DEBIT' | 'CREDIT'>('ALL');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  const loadTransactions = useCallback(async () => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(TX_STORAGE_KEY) : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setTransactions(parsed);
+      }
+    } catch {
+      // ignore storage error
+    }
+
+    if (!apiClient.getAuthToken()) return;
+    try {
+      const res = await (apiClient as any).request('/api/v1/accounting/journals');
+      const entries = Array.isArray(res) ? res : res?.data;
+      if (!Array.isArray(entries)) return;
+
+      const mapped: TransactionRecord[] = entries
+        .filter((e: any) => e && !e.reversed_by_entry_id && !e.reversal_of_entry_id && e.status !== 'REVERSED')
+        .map((e: any) => {
+          const line = e.lines?.[0];
+          const amt = line
+            ? (parseFloat(line.debit_amount || '0') || parseFloat(line.credit_amount || '0'))
+            : (parseFloat(e.total_debit || '0') || parseFloat(e.total_credit || '0'));
+          const srcUpper = String(e.source_type || '').toUpperCase();
+          const descLower = String(e.description || '').toLowerCase();
+          const isCredit = srcUpper.includes('INCOME') || srcUpper.includes('SALARY') || descLower.includes('salary');
+          return {
+            id: e.id,
+            date: e.entry_date || new Date().toISOString().split('T')[0],
+            description: e.description || 'Journal Entry',
+            account: line?.account_name || 'Primary Ledger',
+            category: e.source_type || 'General',
+            amount: isNaN(amt) ? 0 : amt,
+            type: isCredit ? 'CREDIT' : 'DEBIT',
+            status: e.status === 'POSTED' ? 'RECONCILED' : 'PENDING',
+            journalEntryId: e.entry_number || e.id,
+          };
+        });
+
+      setTransactions(mapped);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(TX_STORAGE_KEY, JSON.stringify(mapped));
+      }
+    } catch {
+      // keep local state if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTransactions();
+  }, [loadTransactions]);
 
   const filtered = transactions.filter((tx) => {
     const matchesSearch =
@@ -70,9 +127,34 @@ export default function TransactionsPage() {
       amount: newTx.amount,
       type: newTx.type,
       status: 'RECONCILED',
-      journalEntryId: `JE-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      journalEntryId: `JE-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
     };
-    setTransactions((prev) => [record, ...prev]);
+    const nextList = [record, ...transactions];
+    setTransactions(nextList);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(TX_STORAGE_KEY, JSON.stringify(nextList));
+      }
+    } catch {}
+  };
+
+  const handleExportCsv = () => {
+    const rows = [
+      'Date,Description,Account,Category,Type,Amount,Status,JournalEntryId',
+      ...filtered.map(
+        (t) =>
+          `"${t.date}","${t.description.replace(/"/g, '""')}","${t.account.replace(/"/g, '""')}","${t.category}",${t.type},${t.amount.toFixed(2)},${t.status},"${t.journalEntryId}"`
+      ),
+    ].join('\n');
+    const blob = new Blob([rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `WealthOS_Transactions_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -106,12 +188,17 @@ export default function TransactionsPage() {
             <span>Add Transaction</span>
           </Button>
 
-          <Button variant="outline" size="sm" className="gap-2">
+          <Button variant="outline" size="sm" onClick={handleExportCsv} className="gap-2">
             <Download className="w-3.5 h-3.5 text-[#10B981]" />
             <span>Export CSV</span>
           </Button>
 
-          <Button variant="outline" size="sm" className="gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push('/reconciliation')}
+            className="gap-2"
+          >
             <FileCheck2 className="w-3.5 h-3.5" />
             <span>Reconcile Ledger</span>
           </Button>

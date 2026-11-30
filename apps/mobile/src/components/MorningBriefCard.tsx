@@ -32,6 +32,14 @@ export const MorningBriefCard: React.FC<MorningBriefCardProps> = ({
   const runwayMonths = monthlyOutflows > 0 ? (totalAssets / monthlyOutflows).toFixed(1) : '12+';
   const netSurplus = monthlyInflows - monthlyOutflows;
   const isSurplus = netSurplus >= 0;
+  const healthStatusLabel =
+    totalAssets === 0 && totalLiabilities === 0
+      ? 'Ready to Initialize'
+      : totalLiabilities > totalAssets
+      ? 'High Leverage Alert'
+      : !isSurplus
+      ? 'Watch Monthly Burn'
+      : 'Healthy & Balanced';
 
   return (
     <View
@@ -52,7 +60,7 @@ export const MorningBriefCard: React.FC<MorningBriefCardProps> = ({
           <Text style={styles.emojiIcon}>✨</Text>
           <View>
             <Text style={[styles.pulseTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>
-              Financial Health: 100% Solid
+              Financial Health: {healthStatusLabel}
             </Text>
             <Text style={[styles.pulseSubtitle, { color: isDark ? '#94A3B8' : '#64748B' }]}>
               {totalLiabilities === 0 ? 'Zero debt • Ledger balanced' : 'Under control • Reserve intact'}

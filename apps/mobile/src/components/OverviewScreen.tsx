@@ -65,7 +65,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   transactions,
   accounts = [],
   holdings = [],
-  userName = 'Livesh',
+  userName = 'User',
   isPrivacyMode = false,
   onTogglePrivacy,
   onConnectBank,

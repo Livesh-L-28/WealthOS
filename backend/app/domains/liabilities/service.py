@@ -2,9 +2,10 @@
 
 import calendar
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Sequence
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,12 +18,10 @@ from app.domains.liabilities.models import (
 from app.domains.liabilities.repository import LiabilityRepository
 from app.domains.liabilities.schemas import (
     CreditCardStatementCreate,
-    CreditCardStatementResponse,
     DebtStrategyComparisonResponse,
     DebtStrategyPlan,
     DebtStrategyPlanItem,
     LiabilityCreate,
-    LiabilityResponse,
     LiabilitySummaryResponse,
     LiabilityUpdate,
     LoanPaymentScheduleResponse,
@@ -358,7 +357,7 @@ class LiabilityService:
             sort_fn,
         ) -> DebtStrategyPlan:
             # Create working debt state dict
-            debts_state = {
+            debts_state: dict[uuid.UUID, dict[str, Any]] = {
                 d.id: {
                     "id": d.id,
                     "name": d.name,

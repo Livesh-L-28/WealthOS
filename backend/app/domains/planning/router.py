@@ -18,7 +18,6 @@ from app.domains.planning.schemas import (
     GoalFeasibilityResponse,
     GoalResponse,
     GoalUpdate,
-    RetirementProfileCreate,
     RetirementProfileUpdate,
     RetirementProjectionResponse,
     ScenarioSimulationRequest,

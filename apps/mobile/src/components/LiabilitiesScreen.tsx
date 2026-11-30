@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -8,10 +8,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../theme';
-import {
-  BALANCE_SHEET_LIABILITIES,
-  SAMPLE_AMORTIZATION_SCHEDULE,
-} from '../data';
+import { BankAccount } from '../types';
 import { formatINR } from '../formatters';
 import { liabilitiesService } from '../api/domainServices';
 
@@ -19,18 +16,21 @@ interface LiabilitiesScreenProps {
   onBack: () => void;
   onShowToast: (msg: string) => void;
   totalLiabilities?: number;
+  accounts?: BankAccount[];
 }
 
 export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
   onBack,
   onShowToast,
   totalLiabilities: propTotalLiabilities,
+  accounts = [],
 }) => {
   const { theme } = useTheme();
   const [strategy, setStrategy] = useState<'AVALANCHE' | 'SNOWBALL'>('AVALANCHE');
   const [extraPayment, setExtraPayment] = useState<number>(10000);
   const [summaryData, setSummaryData] = useState<any>(null);
   const [strategyData, setStrategyData] = useState<any>(null);
+  const [remoteLiabilities, setRemoteLiabilities] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -38,13 +38,15 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
     async function loadData() {
       setIsLoading(true);
       try {
-        const [sum, strat] = await Promise.all([
+        const [sum, strat, items] = await Promise.all([
           liabilitiesService.fetchSummary(),
           liabilitiesService.compareDebtStrategies(extraPayment),
+          liabilitiesService.fetchLiabilities(),
         ]);
         if (isMounted) {
           setSummaryData(sum);
           setStrategyData(strat);
+          if (Array.isArray(items)) setRemoteLiabilities(items);
         }
       } catch {
         // Fallback
@@ -57,15 +59,66 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
   }, [extraPayment]);
 
   const totalLiabilities = propTotalLiabilities !== undefined ? propTotalLiabilities : (summaryData?.total_outstanding_principal ? parseFloat(summaryData.total_outstanding_principal) : 0);
-  const totalMonthlyEMI = summaryData?.total_monthly_emi ? parseFloat(summaryData.total_monthly_emi) : 0;
+
+  const liveFacilities = useMemo(() => {
+    if (remoteLiabilities.length > 0) {
+      return remoteLiabilities.map((l: any) => {
+        const amount = parseFloat(l.outstanding_principal || l.current_balance || '0') || 0;
+        const rate = parseFloat(l.interest_rate || '10.5') || 10.5;
+        const emi = parseFloat(l.emi_amount || l.minimum_payment || '0') || Math.max(500, Math.round(amount * 0.025));
+        return {
+          id: l.id,
+          name: l.name || l.lender_name || 'Credit Facility',
+          amount,
+          rate,
+          emi,
+        };
+      });
+    }
+    return accounts
+      .filter((a) => a.category === 'LIABILITY')
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        amount: Math.abs(a.balance),
+        rate: a.type === 'CREDIT_CARD' ? 36.0 : 9.25,
+        emi: Math.max(500, Math.round(Math.abs(a.balance) * 0.025)),
+      }));
+  }, [remoteLiabilities, accounts]);
+
+  const totalMonthlyEMI = summaryData?.total_monthly_emi
+    ? parseFloat(summaryData.total_monthly_emi)
+    : liveFacilities.reduce((sum, f) => sum + f.emi, 0);
+
+  const liveAmortizationSchedule = useMemo(() => {
+    if (totalLiabilities <= 0) return [];
+    let remaining = totalLiabilities;
+    const baseEmi = Math.max(1000, totalMonthlyEMI || Math.round(totalLiabilities * 0.025)) + extraPayment;
+    return [1, 2, 3, 4, 5].map((installment) => {
+      const interest = Math.round(remaining * (0.095 / 12));
+      const emiPaid = Math.min(remaining + interest, baseEmi);
+      const principal = Math.max(0, emiPaid - interest);
+      remaining = Math.max(0, remaining - principal);
+      const d = new Date();
+      d.setMonth(d.getMonth() + installment - 1);
+      return {
+        installment,
+        dueDate: d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+        emi: emiPaid,
+        principal,
+        interest,
+        status: installment === 1 ? 'DUE' : 'UPCOMING',
+      };
+    });
+  }, [totalLiabilities, totalMonthlyEMI, extraPayment]);
 
   const interestSaved = totalLiabilities === 0 ? 0 : (strategyData?.avalanche?.interest_saved
-    ? (strategy === 'AVALANCHE' ? parseFloat(strategyData.avalanche.interest_saved) : parseFloat(strategyData.snowball?.interest_saved || '218000'))
-    : (strategy === 'AVALANCHE' ? 256500 + extraPayment * 4.2 : 218000 + extraPayment * 3.8));
+    ? (strategy === 'AVALANCHE' ? parseFloat(strategyData.avalanche.interest_saved) : parseFloat(strategyData.snowball?.interest_saved || '0'))
+    : Math.round(totalLiabilities * (strategy === 'AVALANCHE' ? 0.14 : 0.11) + extraPayment * 2.5));
 
   const monthsReduced = totalLiabilities === 0 ? 0 : (strategyData?.avalanche?.months_saved
-    ? (strategy === 'AVALANCHE' ? strategyData.avalanche.months_saved : strategyData.snowball?.months_saved || 18)
-    : Math.min(48, Math.round(18 + extraPayment / 750)));
+    ? (strategy === 'AVALANCHE' ? strategyData.avalanche.months_saved : strategyData.snowball?.months_saved || 6)
+    : Math.min(48, Math.max(1, Math.round(extraPayment / 2000))));
 
   return (
     <ScrollView
@@ -118,7 +171,7 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
               Active Credit Accounts
             </Text>
             <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>
-              {totalLiabilities === 0 ? '0 Facilities' : `${BALANCE_SHEET_LIABILITIES.length} Facilities`}
+              {liveFacilities.length === 0 && totalLiabilities === 0 ? '0 Facilities' : `${Math.max(liveFacilities.length, 1)} Facilities`}
             </Text>
           </View>
         </View>
@@ -280,7 +333,7 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
         <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>
           ACTIVE LIABILITIES BREAKDOWN
         </Text>
-        {totalLiabilities === 0 ? (
+        {liveFacilities.length === 0 && totalLiabilities === 0 ? (
           <View style={[styles.facilityCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border, paddingVertical: 24, alignItems: 'center' }]}>
             <Text style={{ fontSize: 26, marginBottom: 6 }}>🛡️</Text>
             <Text style={[styles.facName, { color: theme.colors.textPrimary, textAlign: 'center' }]}>No Active Debt or Loans</Text>
@@ -288,8 +341,22 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
               All credit facilities are settled and in pristine standing.
             </Text>
           </View>
+        ) : liveFacilities.length === 0 ? (
+          <View style={[styles.facilityCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}>
+            <View style={styles.facTop}>
+              <View>
+                <Text style={[styles.facName, { color: theme.colors.textPrimary }]}>Consolidated Debt Balance</Text>
+                <Text style={[styles.facRate, { color: theme.colors.textSecondary }]}>
+                  Est. Monthly EMI: {formatINR(totalMonthlyEMI)}/mo
+                </Text>
+              </View>
+              <Text style={[styles.facAmount, { color: theme.colors.negativeDark }]}>
+                {formatINR(totalLiabilities)}
+              </Text>
+            </View>
+          </View>
         ) : (
-          BALANCE_SHEET_LIABILITIES.map((l) => (
+          liveFacilities.map((l) => (
             <View
               key={l.id}
               style={[
@@ -321,14 +388,14 @@ export const LiabilitiesScreen: React.FC<LiabilitiesScreenProps> = ({
         <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>
           UPCOMING AMORTIZATION SCHEDULE
         </Text>
-        {totalLiabilities === 0 ? (
+        {liveAmortizationSchedule.length === 0 ? (
           <View style={[styles.facilityCard, { backgroundColor: theme.colors.card, borderColor: theme.colors.border, paddingVertical: 20, alignItems: 'center' }]}>
             <Text style={[styles.facRate, { color: theme.colors.textSecondary, textAlign: 'center' }]}>
               No scheduled loan installments or active amortization plans.
             </Text>
           </View>
         ) : (
-          SAMPLE_AMORTIZATION_SCHEDULE.map((item) => (
+          liveAmortizationSchedule.map((item) => (
           <View
             key={item.installment}
             style={[

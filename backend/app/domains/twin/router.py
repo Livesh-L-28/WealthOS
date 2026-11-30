@@ -1,6 +1,5 @@
 """WealthOS Personal Financial Digital Twin API Endpoints."""
 
-import uuid
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession

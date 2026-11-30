@@ -7,15 +7,13 @@ and versioned New vs Old tax regime comparisons with full audit trails.
 
 import uuid
 from datetime import UTC, date, datetime
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.accounting.models import Account, JournalEntry, JournalLine
 from app.domains.investments.models import InvestmentHoldingLot
-from app.domains.liabilities.models import Liability
 from app.domains.tax.models import TaxComputation, TaxProfile
 from app.domains.tax.repository import TaxRepository
 from app.domains.tax.schemas import (
@@ -24,7 +22,6 @@ from app.domains.tax.schemas import (
     HeadOfIncomeBreakdown,
     RegimeComparisonResponse,
     TaxComputationResponse,
-    TaxProfileCreate,
     TaxProfileResponse,
     TaxProfileUpdate,
     TaxReadinessReportResponse,

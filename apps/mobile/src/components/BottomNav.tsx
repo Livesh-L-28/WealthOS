@@ -23,13 +23,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       activeScreen === 'home' ||
       activeScreen === 'overview' ||
       activeScreen === 'net-worth' ||
-      activeScreen === 'money' ||
-      activeScreen === 'accounts' ||
-      activeScreen === 'transactions' ||
-      activeScreen === 'transfers' ||
       activeScreen === 'analytics'
     ) {
       return 'home';
+    }
+    if (
+      activeScreen === 'money' ||
+      activeScreen === 'accounts' ||
+      activeScreen === 'transactions' ||
+      activeScreen === 'transfers'
+    ) {
+      return 'money';
     }
     if (
       activeScreen === 'invest' ||

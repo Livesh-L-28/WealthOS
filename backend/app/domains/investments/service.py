@@ -5,13 +5,11 @@ corporate actions, dividend recognition, and XIRR portfolio returns.
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.cash.models import FinancialAccount
 from app.domains.investments.models import (
     CorporateAction,
     FinancialInstrument,

@@ -11,10 +11,16 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme';
 import { formatINR } from '../formatters';
+import { BankAccount, BudgetEnvelope, InvestmentHolding, Transaction } from '../types';
 
 interface ReportsScreenProps {
   onBack: () => void;
   onShowToast: (msg: string) => void;
+  accounts?: BankAccount[];
+  transactions?: Transaction[];
+  holdings?: InvestmentHolding[];
+  budgets?: BudgetEnvelope[];
+  netWorth?: number;
 }
 
 interface MobileReportItem {
@@ -72,8 +78,13 @@ const MOBILE_REPORTS: MobileReportItem[] = [
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   onBack,
   onShowToast,
+  accounts = [],
+  transactions = [],
+  holdings = [],
+  budgets = [],
+  netWorth = 0,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { isDark } = useTheme();
   const [selectedReport, setSelectedReport] = useState<string>('SCHEDULE_CG');
   const [fiscalYear, setFiscalYear] = useState<string>('2026-2027');
   const [selectedFormat, setSelectedFormat] = useState<'PDF' | 'EXCEL' | 'CSV'>('PDF');
@@ -84,20 +95,39 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const handleExport = async () => {
     setIsGenerating(true);
     try {
-      await new Promise((res) => setTimeout(res, 600));
-      const fileName = `WealthOS_${selectedReport}_FY${fiscalYear.replace('-', '_')}.${selectedFormat.toLowerCase() === 'excel' ? 'xlsx' : selectedFormat.toLowerCase()}`;
-      
-      if (Platform.OS !== 'web') {
+      const ext = selectedFormat.toLowerCase() === 'excel' ? 'xlsx' : selectedFormat.toLowerCase();
+      const fileName = `WealthOS_${selectedReport}_FY${fiscalYear.replace('-', '_')}.${ext}`;
+      const csvRows = [
+        `# WealthOS ${activeReport.title} (FY ${fiscalYear})`,
+        `Net Worth,${netWorth.toFixed(2)},Accounts,${accounts.length},Transactions,${transactions.length},Holdings,${holdings.length},Budgets,${budgets.length}`,
+        'Date,Title,Category,Type,Account,Amount',
+        ...transactions.map(
+          (tx) =>
+            `"${tx.date}","${(tx.title || '').replace(/"/g, '""')}","${tx.category}",${tx.type},"${(tx.accountName || '').replace(/"/g, '""')}",${tx.amount}`
+        ),
+      ].join('\n');
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', selectedFormat === 'CSV' ? fileName : `${fileName}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } else {
         try {
           await Share.share({
-            message: `Certified Financial Statement: ${fileName} (SHA-256 Verified)`,
+            message: `${fileName}\n\n${csvRows}`,
             title: `WealthOS ${activeReport.title}`,
           });
         } catch {
           // ignore share cancel
         }
       }
-      onShowToast(`Certified ${selectedFormat} statement generated: ${fileName}`);
+      onShowToast(`Generated ${activeReport.title}: ${fileName} (${transactions.length} entries)`);
     } finally {
       setIsGenerating(false);
     }

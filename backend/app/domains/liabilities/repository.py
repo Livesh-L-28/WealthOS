@@ -1,12 +1,10 @@
 """WealthOS Liability & Debt Management Repository."""
 
 import uuid
-from datetime import date
-from typing import Sequence
+from collections.abc import Sequence
 
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.domains.liabilities.models import (
     CreditCardStatement,

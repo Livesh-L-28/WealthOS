@@ -1,15 +1,12 @@
 """WealthOS Net Worth Analytics Service."""
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.accounting.models import Account, JournalEntry, JournalLine
-from app.domains.cash.models import FinancialAccount
-from app.domains.liabilities.models import Liability
 from app.domains.analytics.api.schemas import (
     AnalyticsResponseEnvelope,
     DataPointSchema,
@@ -23,9 +20,10 @@ from app.domains.analytics.domain.metric_definitions import METRIC_REGISTRY
 from app.domains.analytics.domain.metric_enums import (
     DataStatus,
     FreshnessStatus,
-    MetricDomain,
     TimeGrain,
 )
+from app.domains.cash.models import FinancialAccount
+from app.domains.liabilities.models import Liability
 
 
 def _round_currency(val: Decimal) -> Decimal:

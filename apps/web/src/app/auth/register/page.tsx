@@ -142,9 +142,9 @@ export default function RegisterPage() {
         {errorMessage && (
           <div
             role="alert"
-            className="mb-5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-start gap-3 text-xs text-rose-300"
+            className="mb-5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 flex items-start gap-3 text-xs text-rose-700"
           >
-            <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
             <div className="flex-1">
               <span className="font-semibold block">Registration Error</span>
               <span>{errorMessage}</span>
@@ -167,7 +167,7 @@ export default function RegisterPage() {
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="Livesh"
+                  placeholder="Aarav"
                   className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-md pl-9 pr-3 py-2 text-xs text-[#0F172A] placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-[#10B981] focus:border-[#10B981] transition-colors"
                 />
               </div>
@@ -183,7 +183,7 @@ export default function RegisterPage() {
                 required
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
-                placeholder="L"
+                placeholder="Sharma"
                 className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-md px-3 py-2 text-xs text-[#0F172A] placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-[#10B981] focus:border-[#10B981] transition-colors"
               />
             </div>
@@ -203,7 +203,7 @@ export default function RegisterPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="livesh@example.com"
+                placeholder="name@company.com"
                 className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-md pl-9 pr-3 py-2 text-xs text-[#0F172A] placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-[#10B981] focus:border-[#10B981] transition-colors"
               />
             </div>
@@ -265,11 +265,11 @@ export default function RegisterPage() {
               {passwordCriteria.map((c) => (
                 <div key={c.id} className="flex items-center gap-2 text-[11px]">
                   {c.valid ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
                   ) : (
                     <XCircle className="w-3.5 h-3.5 text-[#64748B] flex-shrink-0" />
                   )}
-                  <span className={c.valid ? 'text-emerald-300' : 'text-[#475569]'}>
+                  <span className={c.valid ? 'text-emerald-700 font-medium' : 'text-[#475569]'}>
                     {c.label}
                   </span>
                 </div>

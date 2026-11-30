@@ -12,10 +12,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.accounting.models.account import Account
 from app.domains.accounting.models.journal_entry import JournalEntry
 from app.domains.accounting.models.reconciliation_record import ReconciliationRecord
-from app.domains.reconciliation.models import DataQualityMetric, ReconciliationSession
 from app.domains.reconciliation.repository import ReconciliationRepository
 from app.domains.reconciliation.schemas import (
     DataQualityItem,

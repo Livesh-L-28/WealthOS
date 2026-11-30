@@ -19,7 +19,6 @@ from app.domains.analytics.domain.metric_definitions import METRIC_REGISTRY
 from app.domains.analytics.domain.metric_enums import (
     DataStatus,
     FreshnessStatus,
-    MetricDomain,
     TimeGrain,
 )
 

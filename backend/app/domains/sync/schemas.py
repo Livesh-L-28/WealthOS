@@ -1,6 +1,7 @@
 """WealthOS Synchronization & Offline-First Schemas."""
 
 from typing import Any
+
 from pydantic import BaseModel, Field
 
 

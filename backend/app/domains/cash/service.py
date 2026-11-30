@@ -7,7 +7,6 @@ deterministic 30d/90d/12m cash flow forecasting, and scenario simulation.
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +20,6 @@ from app.domains.cash.models import (
 from app.domains.cash.repository import CashRepository
 from app.domains.cash.schemas import (
     AccountTransferCreate,
-    AccountTransferResponse,
     CashFlowForecastResponse,
     CashPositionSummary,
     FinancialAccountCreate,
@@ -29,7 +27,6 @@ from app.domains.cash.schemas import (
     ForecastItem,
     LiquidityAnalyticsResponse,
     RecurringRuleCreate,
-    RecurringRuleResponse,
     ScenarioSimulationRequest,
     ScenarioSimulationResponse,
 )

@@ -42,12 +42,27 @@ class EmailService(Protocol):
         """Dispatch workspace invitation link with token."""
         ...
 
+    async def send_email(self, to_email: str, subject: str, body: str) -> None:
+        """Dispatch a generic transactional email (such as OTP verification code)."""
+        ...
+
 
 class LocalMemoryEmailAdapter:
     """Thread-safe in-memory email adapter for local development and test automation."""
 
     def __init__(self) -> None:
         self._outbox: list[EmailMessage] = []
+
+    async def send_email(self, to_email: str, subject: str, body: str) -> None:
+        msg = EmailMessage(
+            to_email=to_email,
+            subject=subject,
+            token="otp",
+            message_type="transactional",
+            body_text=body,
+        )
+        self._outbox.append(msg)
+        logger.info(f"[DEV EMAIL] Dispatched email ({subject}) to {to_email}")
 
     async def send_email_verification(self, to_email: str, token: str) -> None:
         msg = EmailMessage(

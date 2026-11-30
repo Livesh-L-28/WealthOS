@@ -13,6 +13,7 @@ from app.domains.risk.schemas import (
     FinancialHealthScoreResponse,
     RiskAlertResponse,
     RiskAssessmentResponse,
+    RiskSignalItem,
 )
 from app.domains.risk.service import RiskService
 
@@ -60,7 +61,7 @@ async def get_latest_assessment(
         emergency_coverage_months=latest.emergency_coverage_months,
         portfolio_concentration_score=latest.portfolio_concentration_score,
         data_quality_score=latest.data_quality_score,
-        risk_signals=latest.risk_signals,
+        risk_signals=[RiskSignalItem.model_validate(s) if isinstance(s, dict) else s for s in (latest.risk_signals or [])],
         created_at=latest.created_at,
     )
 

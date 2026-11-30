@@ -7,7 +7,7 @@ Enforces per-tenant daily rate limits and resource consumption caps
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 

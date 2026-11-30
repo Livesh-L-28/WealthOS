@@ -8,8 +8,9 @@ import os
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import delete, desc, select, text, update
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1289,7 +1290,7 @@ async def send_otp(identifier: str) -> dict[str, Any]:
 
     # Persist in Redis with 5-minute TTL if available
     try:
-        redis = get_redis()
+        redis = await get_redis()
         if redis:
             await redis.setex(f"otp:{normalized_id}", 300, code)
     except Exception as exc:
@@ -1370,7 +1371,7 @@ async def verify_otp(
     else:
         # Check Redis if available
         try:
-            redis = get_redis()
+            redis = await get_redis()
             if redis:
                 cached_code = await redis.get(f"otp:{normalized_id}")
         except Exception:
@@ -1395,7 +1396,7 @@ async def verify_otp(
     if normalized_id in _OTP_LOCKOUTS:
         del _OTP_LOCKOUTS[normalized_id]
     try:
-        redis = get_redis()
+        redis = await get_redis()
         if redis:
             await redis.delete(f"otp:{normalized_id}")
     except Exception:

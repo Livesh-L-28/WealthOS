@@ -9,7 +9,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.accounting.models.account import Account
 from app.domains.accounting.models.journal_entry import JournalEntry
 from app.domains.accounting.models.journal_line import JournalLine
 from app.domains.accounting.models.reconciliation_record import ReconciliationRecord

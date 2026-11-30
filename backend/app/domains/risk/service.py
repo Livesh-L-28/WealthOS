@@ -6,9 +6,8 @@ generating evidence-backed alerts and advisory Financial Health Scores.
 """
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.cash.models import FinancialAccount
 from app.domains.investments.models import InvestmentHoldingLot
 from app.domains.liabilities.models import Liability
-from app.domains.risk.models import RiskAlert, RiskAssessment
+from app.domains.risk.models import RiskAssessment
 from app.domains.risk.repository import RiskRepository
 from app.domains.risk.schemas import (
     AlertStatusUpdate,

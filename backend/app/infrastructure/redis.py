@@ -6,6 +6,7 @@ or when an external Redis cluster is temporarily unreachable.
 """
 
 import asyncio
+import builtins
 import time
 from typing import Any
 
@@ -213,15 +214,15 @@ class InMemoryRedisFallback:
             self._store[name] = (json.dumps(list(current_set)), expiry)
             return added
 
-    async def smembers(self, name: str) -> set[str]:
+    async def smembers(self, name: str) -> builtins.set[str]:
         async with self._lock:
             if not self._cleanup_expired(name):
-                return set()
+                return builtins.set()
             try:
                 import json
-                return set(json.loads(self._store[name][0]))
+                return builtins.set(json.loads(self._store[name][0]))
             except Exception:
-                return set()
+                return builtins.set()
 
     async def sismember(self, name: str, value: Any) -> bool:
         members = await self.smembers(name)

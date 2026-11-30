@@ -5,9 +5,8 @@ emergency fund coverage analysis, deterministic cash flow forecasting, and what-
 """
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +16,6 @@ from app.domains.liabilities.models import Liability
 from app.domains.planning.models import (
     FinancialGoal,
     FinancialScenario,
-    ForecastRun,
     GoalContribution,
     RetirementProfile,
 )
@@ -33,7 +31,6 @@ from app.domains.planning.schemas import (
     GoalFeasibilityResponse,
     GoalResponse,
     GoalUpdate,
-    RetirementProfileCreate,
     RetirementProfileUpdate,
     RetirementProjectionResponse,
     ScenarioSimulationRequest,
@@ -585,8 +582,8 @@ class PlanningService:
         # Debt acceleration estimate
         debt_freedom_accel = 0
         if req.lump_sum_debt_prepayment > 0:
-            # Approximate months saved based on prepaying ~₹40k/mo principal
-            debt_freedom_accel = int(min(60, req.lump_sum_debt_prepayment // Decimal("35000")))
+            # Approximate months saved based on prepaying ~₹35k/mo principal
+            debt_freedom_accel = int(min(Decimal("60"), req.lump_sum_debt_prepayment // Decimal("35000")))
 
         # Retirement delta estimate
         ret_delta = _round(

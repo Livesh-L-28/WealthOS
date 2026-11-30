@@ -16,7 +16,6 @@ import httpx
 
 from app.core.logging import get_logger
 from app.domains.investments.models import (
-    FinancialInstrument,
     InvestmentHoldingLot,
     InvestmentTransaction,
 )

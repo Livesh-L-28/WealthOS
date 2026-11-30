@@ -21,7 +21,7 @@ export const HeroWealthCard: React.FC<HeroWealthCardProps> = ({
   netWorth,
   monthlyInflows,
   monthlyOutflows,
-  userName = 'Livesh',
+  userName = 'User',
   isPrivacyMode = false,
   onTogglePrivacy,
   onAddRecord,
@@ -123,7 +123,7 @@ export const HeroWealthCard: React.FC<HeroWealthCardProps> = ({
         >
           <View style={styles.pulseDot} />
           <Text style={[styles.statusPillText, { color: '#059669' }]}>
-            {netWorth > 0 ? '+12.4% this year' : 'Ledger In Sync'}
+            {isPositiveSavings && monthlyInflows > 0 ? `+${formatINR(netSavings)} net flow` : 'Ledger In Sync'}
           </Text>
         </View>
 

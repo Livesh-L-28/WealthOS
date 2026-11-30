@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domains.analytics.domain.metric_enums import (
@@ -37,9 +37,9 @@ class DataPointSchema(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     date: str = Field(..., description="ISO date or label (YYYY-MM-DD or formatted milestone)")
-    value: Decimal | None = Field(None, description="Exact numeric valuation; null represents missing")
-    available: bool = Field(True, description="Whether data point is recorded or missing")
-    status: DataStatus = Field(DataStatus.ACTUAL, description="Certainty: actual, projected, estimated, scenario")
+    value: Decimal | None = Field(default=None, description="Exact numeric valuation; null represents missing")
+    available: bool = Field(default=True, description="Whether data point is recorded or missing")
+    status: DataStatus = Field(default=DataStatus.ACTUAL, description="Certainty: actual, projected, estimated, scenario")
 
 
 class SeriesSchema(BaseModel):

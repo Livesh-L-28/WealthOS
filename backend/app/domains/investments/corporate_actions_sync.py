@@ -13,7 +13,7 @@ Triggers the FIFO lot adjustment engine deterministically with:
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 

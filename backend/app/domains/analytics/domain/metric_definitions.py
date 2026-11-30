@@ -1,6 +1,5 @@
 """WealthOS Centralized Financial Metric Registry."""
 
-from typing import Any
 from pydantic import BaseModel, Field
 
 from app.domains.analytics.domain.metric_enums import (

@@ -13,7 +13,7 @@ import {
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useTheme } from '../theme';
 import { config } from '../config';
-import { setAuthenticatedSession, UserSessionData } from '../api/client';
+import { setAuthenticatedSession, restoreActiveSession, UserSessionData } from '../api/client';
 
 interface AuthScreenProps {
   onUnlock: (session?: UserSessionData) => void;
@@ -251,10 +251,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleBiometricUnlock = async () => {
+    setErrorMessage(null);
     try {
+      // Fail-closed security check: Biometric unlock can ONLY unlock an existing verified session token.
+      const existingSession = await restoreActiveSession();
+      if (!existingSession || !existingSession.tokens?.accessToken) {
+        const msg = 'No saved authenticated session on this device. Please sign in with OTP or password first.';
+        setErrorMessage(msg);
+        onShowToast?.(msg);
+        return;
+      }
+
       if (Platform.OS === 'web') {
-        onShowToast?.('✓ Biometric session verified.');
-        onUnlock();
+        onShowToast?.('✓ Restored verified session.');
+        onUnlock(existingSession);
         return;
       }
 
@@ -273,13 +283,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Unlock WealthOS Secure Enclave',
-        fallbackLabel: 'Use PIN or Password',
+        fallbackLabel: 'Use Device Passcode',
         cancelLabel: 'Cancel',
       });
 
       if (result.success) {
         onShowToast?.('✓ Hardware biometric authenticated.');
-        onUnlock();
+        onUnlock(existingSession);
       } else {
         setErrorMessage('Biometric verification failed. Please try again or sign in with OTP.');
       }

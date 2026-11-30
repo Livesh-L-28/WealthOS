@@ -15,7 +15,6 @@ from typing import Any
 
 from app.core.logging import get_logger
 from app.infrastructure.celery_app import celery_app
-from app.infrastructure.storage import check_storage_health, get_s3_client
 
 logger = get_logger("wealthos.workers.financial")
 

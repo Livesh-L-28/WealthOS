@@ -1,6 +1,5 @@
 """WealthOS Cash Management & Liquidity REST API Endpoints."""
 
-import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession

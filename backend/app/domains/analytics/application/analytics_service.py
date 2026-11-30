@@ -2,18 +2,18 @@
 
 import uuid
 from datetime import UTC, date, datetime
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.analytics.api.schemas import (
     AnalyticsFilterParams,
-    AnalyticsResponseEnvelope,
 )
 from app.domains.analytics.application.budget_analytics_service import BudgetAnalyticsService
 from app.domains.analytics.application.cashflow_service import CashFlowAnalyticsService
-from app.domains.analytics.application.investment_analytics_service import InvestmentAnalyticsService
+from app.domains.analytics.application.investment_analytics_service import (
+    InvestmentAnalyticsService,
+)
 from app.domains.analytics.application.liability_analytics_service import LiabilityAnalyticsService
 from app.domains.analytics.application.net_worth_service import NetWorthAnalyticsService
 from app.domains.analytics.application.planning_analytics_service import PlanningAnalyticsService

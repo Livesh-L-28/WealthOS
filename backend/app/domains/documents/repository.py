@@ -1,7 +1,7 @@
 """WealthOS Universal Financial Document Intelligence Repository."""
 
 import uuid
-from typing import Sequence
+from collections.abc import Sequence
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession

@@ -278,11 +278,25 @@ export default function DashboardPage() {
       <AddAccountModal
         isOpen={activeModal === 'account'}
         onClose={() => setActiveModal(null)}
+        onAccountAdded={(newAcc) => {
+          try {
+            const prev = JSON.parse(localStorage.getItem('wealthos_web_accounts') || '[]') || [];
+            const next = [{ id: `acc-${Date.now()}`, ...newAcc, status: 'SYNCED' }, ...prev];
+            localStorage.setItem('wealthos_web_accounts', JSON.stringify(next));
+          } catch {}
+        }}
       />
 
       <AddTransactionModal
         isOpen={activeModal === 'transaction'}
         onClose={() => setActiveModal(null)}
+        onTransactionAdded={(newTx) => {
+          try {
+            const prev = JSON.parse(localStorage.getItem('wealthos_web_transactions') || '[]') || [];
+            const next = [{ id: `tx-${Date.now()}`, ...newTx, status: 'RECONCILED', journalEntryId: `JE-${Date.now()}` }, ...prev];
+            localStorage.setItem('wealthos_web_transactions', JSON.stringify(next));
+          } catch {}
+        }}
       />
 
       <AddInvestmentModal
@@ -293,6 +307,13 @@ export default function DashboardPage() {
       <CreateBudgetModal
         isOpen={activeModal === 'budget'}
         onClose={() => setActiveModal(null)}
+        onBudgetCreated={(newB) => {
+          try {
+            const prev = JSON.parse(localStorage.getItem('wealthos_web_budgets') || '[]') || [];
+            const next = [...prev, { id: `b-${Date.now()}`, category: newB.category, allocated: newB.allocated, spent: 0, currency: 'INR' }];
+            localStorage.setItem('wealthos_web_budgets', JSON.stringify(next));
+          } catch {}
+        }}
       />
 
       <CreateGoalModal

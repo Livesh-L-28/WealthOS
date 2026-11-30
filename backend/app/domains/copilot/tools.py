@@ -9,7 +9,7 @@ Every tool in this module:
 import uuid
 from collections.abc import Callable
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypedDict
 
 from sqlalchemy import text

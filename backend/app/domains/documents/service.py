@@ -1,26 +1,24 @@
 """WealthOS Universal Financial Document Intelligence Service."""
 
-import base64
 import csv
 import hashlib
 import io
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Sequence
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.domains.accounting.domain.money import quantize_money
-from app.domains.accounting.models.account import Account
 from app.domains.accounting.models.journal_entry import JournalEntry
 from app.domains.accounting.models.journal_line import JournalLine
 from app.domains.accounting.repositories.account_repository import AccountRepository
 from app.domains.accounting.repositories.journal_repository import JournalRepository
-from app.domains.tenants.quotas import QuotaResourceType, TenantQuotaService
 from app.domains.documents.models import (
     DocumentApprovalEvent,
     DocumentExtraction,
@@ -42,6 +40,7 @@ from app.domains.documents.schemas import (
     StatementParseRequest,
     StatementParseResult,
 )
+from app.domains.tenants.quotas import QuotaResourceType, TenantQuotaService
 
 logger = get_logger("wealthos.documents")
 
@@ -741,7 +740,7 @@ class DocumentIntelligenceService:
         if not merchant_name:
             merchant_name = "Retail Merchant"
         if amount == Decimal("0.00") and line_items:
-            amount = sum(li.amount for li in line_items)
+            amount = sum((li.amount for li in line_items), Decimal("0.00"))
         if amount == Decimal("0.00"):
             confidence = Decimal("0.3500")
 

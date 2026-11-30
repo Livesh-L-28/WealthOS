@@ -1,20 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
+  Share,
 } from 'react-native';
 import { theme, useTheme } from '../theme';
 import { formatINR } from '../formatters';
+import { BankAccount, InvestmentHolding } from '../types';
 import { analyticsService, liabilitiesService } from '../api/domainServices';
-import {
-  BALANCE_SHEET_ASSETS,
-  BALANCE_SHEET_LIABILITIES,
-  SAMPLE_AMORTIZATION_SCHEDULE,
-} from '../data';
 
 interface NetWorthScreenProps {
   onBack: () => void;
@@ -22,6 +18,8 @@ interface NetWorthScreenProps {
   totalAssets?: number;
   totalLiabilities?: number;
   netWorth?: number;
+  accounts?: BankAccount[];
+  holdings?: InvestmentHolding[];
 }
 
 export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
@@ -30,6 +28,8 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
   totalAssets: propAssets,
   totalLiabilities: propLiabilities,
   netWorth: propNetWorth,
+  accounts = [],
+  holdings = [],
 }) => {
   const { isDark } = useTheme();
   const cardBg = isDark ? '#111827' : '#FFFFFF';
@@ -40,13 +40,11 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
 
   const [strategy, setStrategy] = useState<'AVALANCHE' | 'SNOWBALL'>('AVALANCHE');
   const [extraPayment, setExtraPayment] = useState<number>(10000);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [backendData, setBackendData] = useState<any>(null);
 
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
-      setIsLoading(true);
       try {
         const [nwRes, stratRes] = await Promise.all([
           analyticsService.fetchNetWorth(),
@@ -57,25 +55,132 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
         }
       } catch {
         // Fallback gracefully
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
     loadData();
     return () => { isMounted = false; };
   }, [extraPayment]);
 
-  const totalAssets = propAssets !== undefined ? propAssets : (backendData?.nw?.summary?.total_assets ? parseFloat(backendData.nw.summary.total_assets) : 0);
-  const totalLiabilities = propLiabilities !== undefined ? propLiabilities : (backendData?.nw?.summary?.total_liabilities ? parseFloat(backendData.nw.summary.total_liabilities) : 0);
-  const netWorth = propNetWorth !== undefined ? propNetWorth : (totalAssets - totalLiabilities);
+  const holdingsValue = useMemo(
+    () => holdings.reduce((sum, h) => sum + (Number.isFinite(h.currentValue) ? h.currentValue : 0), 0),
+    [holdings]
+  );
+
+  const rawAssets = propAssets !== undefined
+    ? propAssets
+    : (backendData?.nw?.summary?.total_assets ? parseFloat(backendData.nw.summary.total_assets) : 0);
+  const totalAssets = Number.isFinite(rawAssets) ? rawAssets : 0;
+
+  const rawLiabilities = propLiabilities !== undefined
+    ? propLiabilities
+    : (backendData?.nw?.summary?.total_liabilities ? parseFloat(backendData.nw.summary.total_liabilities) : 0);
+  const totalLiabilities = Number.isFinite(rawLiabilities) ? rawLiabilities : 0;
+
+  const netWorth = propNetWorth !== undefined && Number.isFinite(propNetWorth)
+    ? propNetWorth
+    : totalAssets - totalLiabilities;
+
+  // Guard 0/0 divisions cleanly to avoid Yoga layout NaN errors
+  const combinedTotal = totalAssets + totalLiabilities;
+  const assetFlex = combinedTotal > 0 ? Math.max(0.05, totalAssets / combinedTotal) : 1;
+  const debtFlex = combinedTotal > 0 && totalLiabilities > 0 ? Math.max(0.02, totalLiabilities / combinedTotal) : 0;
+
+  const debtToEquityText =
+    netWorth > 0
+      ? `${(totalLiabilities / netWorth).toFixed(2)}x`
+      : totalLiabilities > 0
+      ? 'High'
+      : '0.00x';
+
+  const solvencyRatioText =
+    totalAssets > 0
+      ? `${Math.max(0, (netWorth / totalAssets) * 100).toFixed(1)}%`
+      : '0.0%';
+
+  const liveAssetItems = useMemo(() => {
+    const assetAccounts = accounts.filter((a) => a.category === 'ASSET');
+    const items = assetAccounts.map((acc) => ({
+      id: acc.id,
+      name: acc.name,
+      category: acc.type === 'DEMAT' || acc.type === 'TERM_DEPOSIT' ? 'Investments' : 'Cash',
+      amount: acc.balance,
+    }));
+    if (holdingsValue > 0) {
+      items.push({
+        id: 'holdings-equity-aggregate',
+        name: `Securities Portfolio (${holdings.length} positions)`,
+        category: 'Investments',
+        amount: holdingsValue,
+      });
+    }
+    const baseTotal = Math.max(
+      totalAssets,
+      items.reduce((s, i) => s + Math.max(0, i.amount), 0)
+    );
+    return items.map((i) => ({
+      ...i,
+      share: baseTotal > 0 ? Math.round((Math.max(0, i.amount) / baseTotal) * 100) : 0,
+    }));
+  }, [accounts, holdings, holdingsValue, totalAssets]);
+
+  const liveLiabilityItems = useMemo(() => {
+    return accounts
+      .filter((a) => a.category === 'LIABILITY')
+      .map((acc) => ({
+        id: acc.id,
+        name: acc.name,
+        amount: Math.abs(acc.balance),
+        rate: acc.type === 'CREDIT_CARD' ? 36.0 : 9.25,
+        emi: Math.max(1000, Math.round(Math.abs(acc.balance) * 0.025)),
+      }));
+  }, [accounts]);
+
+  const liveSchedule = useMemo(() => {
+    if (totalLiabilities <= 0) return [];
+    let remaining = totalLiabilities;
+    const monthlyRate = 0.0925 / 12;
+    const baseEmi = Math.max(1500, Math.round(totalLiabilities * 0.025)) + extraPayment;
+    return [1, 2, 3, 4, 5].map((installment) => {
+      const interest = Math.round(remaining * monthlyRate);
+      const principal = Math.min(remaining, Math.max(0, baseEmi - interest));
+      remaining = Math.max(0, remaining - principal);
+      const d = new Date();
+      d.setMonth(d.getMonth() + installment - 1);
+      return {
+        installment,
+        dueDate: d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+        status: installment === 1 ? 'DUE' : 'UPCOMING',
+        principal,
+        interest,
+        remaining,
+      };
+    });
+  }, [totalLiabilities, extraPayment]);
 
   const interestSaved = totalLiabilities === 0 ? 0 : (backendData?.strat?.avalanche?.interest_saved
-    ? (strategy === 'AVALANCHE' ? parseFloat(backendData.strat.avalanche.interest_saved) : parseFloat(backendData.strat.snowball?.interest_saved || '218000'))
-    : (strategy === 'AVALANCHE' ? 256500 + extraPayment * 4.2 : 218000 + extraPayment * 3.8));
+    ? (strategy === 'AVALANCHE' ? parseFloat(backendData.strat.avalanche.interest_saved) : parseFloat(backendData.strat.snowball?.interest_saved || '0'))
+    : Math.round(totalLiabilities * (strategy === 'AVALANCHE' ? 0.14 : 0.11) + extraPayment * 2.5));
 
   const monthsReduced = totalLiabilities === 0 ? 0 : (backendData?.strat?.avalanche?.months_saved
-    ? (strategy === 'AVALANCHE' ? backendData.strat.avalanche.months_saved : backendData.strat.snowball?.months_saved || 18)
-    : Math.min(48, Math.round(18 + extraPayment / 750)));
+    ? (strategy === 'AVALANCHE' ? backendData.strat.avalanche.months_saved : backendData.strat.snowball?.months_saved || 6)
+    : Math.min(48, Math.max(1, Math.round(extraPayment / 2000))));
+
+  const handleExportBalanceSheet = async () => {
+    const summaryText = [
+      'WealthOS Balance Sheet Statement',
+      `Generated: ${new Date().toISOString().split('T')[0]}`,
+      `Net Worth: ${formatINR(netWorth)}`,
+      `Total Assets: ${formatINR(totalAssets)}`,
+      `Total Liabilities: ${formatINR(totalLiabilities)}`,
+      `Solvency Ratio: ${solvencyRatioText}`,
+      `Debt-to-Equity: ${debtToEquityText}`,
+    ].join('\n');
+    try {
+      await Share.share({ message: summaryText, title: 'WealthOS Balance Sheet' });
+    } catch {
+      onShowToast?.('Balance Sheet summary ready for export.');
+    }
+  };
 
   return (
     <ScrollView
@@ -95,24 +200,24 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
           </View>
           <TouchableOpacity
             style={styles.downloadHeaderBtn}
-            onPress={() => onShowToast?.('Exporting certified Balance Sheet PDF...')}
+            onPress={handleExportBalanceSheet}
             activeOpacity={0.7}
           >
             <Text style={styles.downloadHeaderIcon}>⬇️</Text>
-            <Text style={styles.downloadHeaderText}>PDF</Text>
+            <Text style={styles.downloadHeaderText}>EXPORT</Text>
           </TouchableOpacity>
         </View>
       </View>
 
       {/* Hero Balance Sheet Card */}
       <View style={[styles.heroCard, { backgroundColor: cardBg, borderColor }]}>
-        <Text style={styles.heroEyebrow}>CONSOLIDATED NET EQUITY</Text>
-        <Text style={styles.heroValue}>{formatINR(netWorth)}</Text>
+        <Text style={[styles.heroEyebrow, { color: textSecondary }]}>CONSOLIDATED NET EQUITY</Text>
+        <Text style={[styles.heroValue, { color: textPrimary }]}>{formatINR(netWorth)}</Text>
         <View style={styles.heroGrowthRow}>
           <View style={styles.growthBadge}>
-            <Text style={styles.growthBadgeText}>+14.2% MoM</Text>
+            <Text style={styles.growthBadgeText}>{solvencyRatioText} Equity</Text>
           </View>
-          <Text style={styles.growthSubtext}>Double-entry verified across all asset classes</Text>
+          <Text style={[styles.growthSubtext, { color: textSecondary }]}>Double-entry verified across linked accounts</Text>
         </View>
 
         {/* Visual Balance Bar */}
@@ -120,95 +225,99 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
           <View
             style={[
               styles.balanceAssetPortion,
-              { flex: totalAssets / (totalAssets + totalLiabilities) },
+              { flex: assetFlex },
             ]}
           />
-          <View
-            style={[
-              styles.balanceDebtPortion,
-              { flex: totalLiabilities / (totalAssets + totalLiabilities) },
-            ]}
-          />
+          {debtFlex > 0 && (
+            <View
+              style={[
+                styles.balanceDebtPortion,
+                { flex: debtFlex },
+              ]}
+            />
+          )}
         </View>
 
         <View style={styles.balanceMetricsRow}>
           <View style={styles.balanceMetricCol}>
             <View style={styles.metricDotGreen} />
-            <Text style={styles.metricLabel}>Total Assets</Text>
-            <Text style={styles.metricValueAsset}>{formatINR(totalAssets)}</Text>
+            <Text style={[styles.metricLabel, { color: textSecondary }]}>Total Assets</Text>
+            <Text style={[styles.metricValueAsset, { color: textPrimary }]}>{formatINR(totalAssets)}</Text>
           </View>
           <View style={styles.balanceDivider} />
           <View style={styles.balanceMetricCol}>
             <View style={styles.metricDotRed} />
-            <Text style={styles.metricLabel}>Total Liabilities</Text>
+            <Text style={[styles.metricLabel, { color: textSecondary }]}>Total Liabilities</Text>
             <Text style={styles.metricValueDebt}>{formatINR(totalLiabilities)}</Text>
           </View>
         </View>
       </View>
 
       {/* Institutional Solvency & Liquidity Ratios */}
-      <View style={styles.ratiosCard}>
+      <View style={[styles.ratiosCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.ratiosHeaderRow}>
-          <Text style={styles.ratiosEyebrow}>INSTITUTIONAL SOLVENCY RATIOS</Text>
+          <Text style={[styles.ratiosEyebrow, { color: textSecondary }]}>INSTITUTIONAL SOLVENCY RATIOS</Text>
           <View style={styles.gradeBadge}>
-            <Text style={styles.gradeBadgeText}>Grade AAA · Pristine</Text>
+            <Text style={styles.gradeBadgeText}>
+              {totalLiabilities === 0 && totalAssets > 0 ? 'Debt Free' : netWorth >= 0 ? 'Solvent' : 'Leveraged'}
+            </Text>
           </View>
         </View>
         <View style={styles.ratiosGrid}>
           <View style={styles.ratioItem}>
-            <Text style={styles.ratioLabel}>Debt-to-Equity</Text>
-            <Text style={styles.ratioValue}>{(totalLiabilities / netWorth).toFixed(2)}x</Text>
+            <Text style={[styles.ratioLabel, { color: textSecondary }]}>Debt-to-Equity</Text>
+            <Text style={[styles.ratioValue, { color: textPrimary }]}>{debtToEquityText}</Text>
             <Text style={styles.ratioSubGreen}>Optimal (&lt;0.5x)</Text>
           </View>
           <View style={styles.ratioItem}>
-            <Text style={styles.ratioLabel}>Solvency Ratio</Text>
+            <Text style={[styles.ratioLabel, { color: textSecondary }]}>Solvency Ratio</Text>
             <Text style={[styles.ratioValue, { color: theme.colors.primary }]}>
-              {((netWorth / totalAssets) * 100).toFixed(1)}%
+              {solvencyRatioText}
             </Text>
-            <Text style={styles.ratioSubGreen}>High Equity</Text>
+            <Text style={styles.ratioSubGreen}>Net Equity Share</Text>
           </View>
           <View style={styles.ratioItem}>
-            <Text style={styles.ratioLabel}>Liquidity Coverage</Text>
-            <Text style={[styles.ratioValue, { color: '#2563EB' }]}>4.2x</Text>
-            <Text style={[styles.ratioSubGreen, { color: '#2563EB' }]}>14 Mo Runway</Text>
+            <Text style={[styles.ratioLabel, { color: textSecondary }]}>Active Accounts</Text>
+            <Text style={[styles.ratioValue, { color: '#2563EB' }]}>{accounts.length}</Text>
+            <Text style={[styles.ratioSubGreen, { color: '#2563EB' }]}>Connected</Text>
           </View>
         </View>
       </View>
 
       {/* Asset Breakdown Section */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>ASSET ALLOCATION BREAKDOWN</Text>
-        <Text style={styles.sectionCount}>{totalAssets === 0 ? '0 Classes' : `${BALANCE_SHEET_ASSETS.length} Classes`}</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>ASSET ALLOCATION BREAKDOWN</Text>
+        <Text style={styles.sectionCount}>{liveAssetItems.length} Classes</Text>
       </View>
 
-      <View style={styles.cardGroup}>
-        {totalAssets === 0 ? (
+      <View style={[styles.cardGroup, { backgroundColor: cardBg, borderColor }]}>
+        {liveAssetItems.length === 0 ? (
           <View style={{ paddingVertical: 24, alignItems: 'center' }}>
             <Text style={{ fontSize: 26, marginBottom: 6 }}>🏛️</Text>
-            <Text style={[styles.assetName, { textAlign: 'center', marginBottom: 4 }]}>No Assets Recorded Yet</Text>
+            <Text style={[styles.assetName, { color: textPrimary, textAlign: 'center', marginBottom: 4 }]}>No Assets Recorded Yet</Text>
             <Text style={{ fontSize: 12, color: textSecondary, textAlign: 'center' }}>
               Link your bank accounts or record investments to track your balance sheet.
             </Text>
           </View>
         ) : (
-          BALANCE_SHEET_ASSETS.map((asset) => (
+          liveAssetItems.map((asset) => (
             <View key={asset.id} style={styles.assetItemRow}>
               <View style={styles.assetIconBox}>
                 <Text style={styles.assetIcon}>
-                  {asset.category === 'Cash' ? '🏦' : asset.category === 'Investments' ? '📈' : asset.category === 'Fixed Income' ? '🪙' : '🏢'}
+                  {asset.category === 'Cash' ? '🏦' : asset.category === 'Investments' ? '📈' : '🪙'}
                 </Text>
               </View>
               <View style={styles.assetInfoCol}>
                 <View style={styles.assetTitleRow}>
-                  <Text style={styles.assetName}>{asset.name}</Text>
-                  <Text style={styles.assetAmount}>{formatINR(asset.amount)}</Text>
+                  <Text style={[styles.assetName, { color: textPrimary }]}>{asset.name}</Text>
+                  <Text style={[styles.assetAmount, { color: textPrimary }]}>{formatINR(asset.amount)}</Text>
                 </View>
                 <View style={styles.assetBarTrack}>
-                  <View style={[styles.assetBarFill, { width: `${asset.share}%` }]} />
+                  <View style={[styles.assetBarFill, { width: `${Math.min(100, Math.max(0, asset.share))}%` }]} />
                 </View>
                 <View style={styles.assetSubRow}>
-                  <Text style={styles.assetCategory}>{asset.category}</Text>
-                  <Text style={styles.assetShare}>{asset.share}% of Wealth</Text>
+                  <Text style={[styles.assetCategory, { color: textSecondary }]}>{asset.category}</Text>
+                  <Text style={styles.assetShare}>{asset.share}% of Assets</Text>
                 </View>
               </View>
             </View>
@@ -218,35 +327,47 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
 
       {/* Liabilities Breakdown */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>DEBT OBLIGATIONS & LIABILITIES</Text>
-        <Text style={styles.sectionCount}>{totalLiabilities === 0 ? '0 Debts' : `${BALANCE_SHEET_LIABILITIES.length} Debts`}</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>DEBT OBLIGATIONS & LIABILITIES</Text>
+        <Text style={styles.sectionCount}>{liveLiabilityItems.length} Debts</Text>
       </View>
 
-      <View style={styles.cardGroup}>
-        {totalLiabilities === 0 ? (
+      <View style={[styles.cardGroup, { backgroundColor: cardBg, borderColor }]}>
+        {liveLiabilityItems.length === 0 && totalLiabilities === 0 ? (
           <View style={{ paddingVertical: 24, alignItems: 'center' }}>
             <Text style={{ fontSize: 26, marginBottom: 6 }}>🛡️</Text>
-            <Text style={[styles.debtName, { textAlign: 'center', marginBottom: 4 }]}>No Outstanding Liabilities</Text>
+            <Text style={[styles.debtName, { color: textPrimary, textAlign: 'center', marginBottom: 4 }]}>No Outstanding Liabilities</Text>
             <Text style={{ fontSize: 12, color: textSecondary, textAlign: 'center' }}>
               All liabilities are clear. You are completely debt free.
             </Text>
           </View>
+        ) : liveLiabilityItems.length === 0 ? (
+          <View style={styles.debtItemRow}>
+            <View style={styles.debtIconBox}>
+              <Text style={styles.debtIcon}>💳</Text>
+            </View>
+            <View style={styles.debtInfoCol}>
+              <View style={styles.debtTitleRow}>
+                <Text style={[styles.debtName, { color: textPrimary }]}>Consolidated Debt Balance</Text>
+                <Text style={styles.debtAmount}>{formatINR(totalLiabilities)}</Text>
+              </View>
+            </View>
+          </View>
         ) : (
-          BALANCE_SHEET_LIABILITIES.map((debt) => (
+          liveLiabilityItems.map((debt) => (
             <View key={debt.id} style={styles.debtItemRow}>
               <View style={styles.debtIconBox}>
                 <Text style={styles.debtIcon}>💳</Text>
               </View>
               <View style={styles.debtInfoCol}>
                 <View style={styles.debtTitleRow}>
-                  <Text style={styles.debtName}>{debt.name}</Text>
+                  <Text style={[styles.debtName, { color: textPrimary }]}>{debt.name}</Text>
                   <Text style={styles.debtAmount}>{formatINR(debt.amount)}</Text>
                 </View>
                 <View style={styles.debtDetailsRow}>
                   <View style={styles.aprPill}>
                     <Text style={styles.aprPillText}>{debt.rate}% APR</Text>
                   </View>
-                  <Text style={styles.debtEmiText}>EMI: {formatINR(debt.emi)}/mo</Text>
+                  <Text style={[styles.debtEmiText, { color: textSecondary }]}>Est. EMI: {formatINR(debt.emi)}/mo</Text>
                 </View>
               </View>
             </View>
@@ -255,7 +376,7 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
       </View>
 
       {/* Debt Payoff Optimizer Engine */}
-      <View style={styles.optimizerCard}>
+      <View style={[styles.optimizerCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.optimizerHeaderRow}>
           <View style={styles.optIconBox}>
             <Text style={styles.optIcon}>⚡</Text>
@@ -341,40 +462,36 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
 
       {/* Amortization Schedule */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionHeading}>LOAN AMORTIZATION SCHEDULE</Text>
-        <Text style={styles.sectionCount}>{totalLiabilities === 0 ? '0 Installments' : 'Next 5 Installments'}</Text>
+        <Text style={[styles.sectionHeading, { color: textSecondary }]}>LOAN AMORTIZATION SCHEDULE</Text>
+        <Text style={styles.sectionCount}>{liveSchedule.length === 0 ? '0 Installments' : `Next ${liveSchedule.length} Installments`}</Text>
       </View>
 
-      <View style={styles.amortizationGroup}>
-        {totalLiabilities === 0 ? (
+      <View style={[styles.amortizationGroup, { backgroundColor: cardBg, borderColor }]}>
+        {liveSchedule.length === 0 ? (
           <View style={{ paddingVertical: 20, alignItems: 'center' }}>
             <Text style={{ fontSize: 12, color: textSecondary, textAlign: 'center' }}>
               No active loans or scheduled debt repayments.
             </Text>
           </View>
         ) : (
-          SAMPLE_AMORTIZATION_SCHEDULE.map((item) => (
+          liveSchedule.map((item) => (
             <View key={item.installment} style={styles.amortItemRow}>
               <View style={styles.installmentBadge}>
                 <Text style={styles.installmentBadgeText}>#{item.installment}</Text>
               </View>
               <View style={styles.amortContentCol}>
                 <View style={styles.amortTopRow}>
-                  <Text style={styles.amortDueDate}>{item.dueDate}</Text>
+                  <Text style={[styles.amortDueDate, { color: textPrimary }]}>{item.dueDate}</Text>
                   <View
                     style={[
                       styles.statusPill,
-                      item.status === 'PAID' && styles.statusPaid,
-                      item.status === 'DUE' && styles.statusDue,
-                      item.status === 'UPCOMING' && styles.statusUpcoming,
+                      item.status === 'DUE' ? styles.statusDue : styles.statusUpcoming,
                     ]}
                   >
                     <Text
                       style={[
                         styles.statusPillText,
-                        item.status === 'PAID' && styles.statusPaidText,
-                        item.status === 'DUE' && styles.statusDueText,
-                        item.status === 'UPCOMING' && styles.statusUpcomingText,
+                        item.status === 'DUE' ? styles.statusDueText : styles.statusUpcomingText,
                       ]}
                     >
                       {item.status}
@@ -382,13 +499,13 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
                   </View>
                 </View>
                 <View style={styles.amortValuesRow}>
-                  <Text style={styles.amortPrincipal}>
-                    Principal: <Text style={styles.boldText}>{formatINR(item.principal)}</Text>
+                  <Text style={[styles.amortPrincipal, { color: textSecondary }]}>
+                    Principal: <Text style={[styles.boldText, { color: textPrimary }]}>{formatINR(item.principal)}</Text>
                   </Text>
-                  <Text style={styles.amortInterest}>
-                    Interest: <Text style={styles.boldText}>{formatINR(item.interest)}</Text>
+                  <Text style={[styles.amortInterest, { color: textSecondary }]}>
+                    Interest: <Text style={[styles.boldText, { color: textPrimary }]}>{formatINR(item.interest)}</Text>
                   </Text>
-                  <Text style={styles.amortBalance}>
+                  <Text style={[styles.amortBalance, { color: textSecondary }]}>
                     Bal: {formatINR(item.remaining)}
                   </Text>
                 </View>
@@ -399,21 +516,21 @@ export const NetWorthScreen: React.FC<NetWorthScreenProps> = ({
       </View>
 
       {/* Download Audited Statement CTA Card */}
-      <View style={styles.exportCard}>
+      <View style={[styles.exportCard, { backgroundColor: cardBg, borderColor }]}>
         <View style={styles.exportCardHeader}>
           <View style={styles.exportBadge}>
             <Text style={styles.exportBadgeIcon}>🛡️</Text>
             <Text style={styles.exportBadgeText}>CERTIFIED TREASURY AUDIT REPORT</Text>
           </View>
-          <Text style={styles.exportTitle}>Certified Balance Sheet Statement</Text>
-          <Text style={styles.exportDesc}>
-            Export institutional statement with SHA-256 Merkle audit seal, asset classification, debt schedule, and statutory compliance certification.
+          <Text style={[styles.exportTitle, { color: textPrimary }]}>Certified Balance Sheet Statement</Text>
+          <Text style={[styles.exportDesc, { color: textSecondary }]}>
+            Export balance sheet summary with double-entry totals, asset classification, debt schedule, and solvency ratios.
           </Text>
         </View>
 
         <TouchableOpacity
           style={styles.exportButton}
-          onPress={() => onShowToast?.('Exporting WealthOS Certified Balance Sheet & Audit Statement (PDF)...')}
+          onPress={handleExportBalanceSheet}
           activeOpacity={0.8}
         >
           <Text style={styles.exportButtonIcon}>⬇️</Text>

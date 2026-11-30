@@ -149,7 +149,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             subtitle: `${d.size} • ${d.uploadDate}`,
             type: 'DOCUMENT',
             targetScreen: 'documents',
-            badge: `${Math.round(d.confidence * 100)}% OCR`,
+            badge: `${d.confidence <= 1 ? Math.round(d.confidence * 100) : Math.round(d.confidence)}% OCR`,
           });
         }
       });

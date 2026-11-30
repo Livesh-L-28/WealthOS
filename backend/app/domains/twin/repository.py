@@ -1,7 +1,6 @@
 """WealthOS Personal Financial Digital Twin Repository."""
 
 import uuid
-from datetime import date
 
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession

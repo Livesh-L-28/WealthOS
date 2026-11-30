@@ -140,9 +140,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await apiClient.switchWorkspace(tenantId);
       if (res.success && res.data) {
         apiClient.setAuthToken(res.data.access_token);
-        localStorage.removeItem('wealthos_access_token');
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('wealthos_access_token', res.data.access_token);
+          localStorage.setItem('wealthos_current_tenant_id', tenantId);
+        }
+        if (typeof document !== 'undefined') {
+          document.cookie = `wealthos_access_token=${res.data.access_token}; path=/; max-age=86400; SameSite=Lax;`;
+          document.cookie = `access_token=${res.data.access_token}; path=/; max-age=86400; SameSite=Lax;`;
+        }
         apiClient.setTenantId(tenantId);
-        localStorage.setItem('wealthos_current_tenant_id', tenantId);
 
         const target = workspaces.find((w) => w.id === tenantId);
         if (target) {
