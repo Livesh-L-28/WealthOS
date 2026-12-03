@@ -3,10 +3,13 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Modular_Monolith-blue?style=flat-square)](./SYSTEM_ARCHITECTURE.md)
 [![Ledger](https://img.shields.io/badge/Ledger-Double--Entry_General_Ledger-emerald?style=flat-square)](./DATABASE_DESIGN.md)
 [![Web](https://img.shields.io/badge/Web-Next.js_14-black?style=flat-square)](./apps/web)
+[![Live Demo](https://img.shields.io/badge/Live_Web-Vercel-000000?style=flat-square)](https://wealthos-psi-khaki.vercel.app)
 [![Mobile](https://img.shields.io/badge/Mobile-Expo_React_Native-indigo?style=flat-square)](./apps/mobile)
 [![Android APK](https://img.shields.io/badge/Android_APK-v0.2.0_Release-10B981?style=flat-square)](./release/wealthos-release.apk)
 
 WealthOS is a production-oriented, multi-tenant personal wealth management and financial intelligence platform. Engineered for individuals, families, and high-net-worth investors, WealthOS unites liquid bank accounts, income, spending, investment portfolios (NSE/BSE equities, mutual funds, gold, bonds, retirement schemes), physical assets, debts, and tax-critical documents into a single verifiable **double-entry general ledger**.
+
+* **Live Web App (Vercel):** https://wealthos-psi-khaki.vercel.app
 
 ---
 
