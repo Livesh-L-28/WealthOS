@@ -1,135 +1,120 @@
 # WealthOS — Enterprise-Grade Personal Wealth Intelligence Platform
 
-[![Status](https://img.shields.io/badge/Status-Phase_0_Architecture_Baseline_Frozen-success?style=flat-square)](./WEALTHOS_PRD.md)
 [![Architecture](https://img.shields.io/badge/Architecture-Modular_Monolith-blue?style=flat-square)](./SYSTEM_ARCHITECTURE.md)
 [![Ledger](https://img.shields.io/badge/Ledger-Double--Entry_General_Ledger-emerald?style=flat-square)](./DATABASE_DESIGN.md)
-[![UI%2FUX](https://img.shields.io/badge/UI%2FUX-Human--Designed_FinTech-indigo?style=flat-square)](./WEALTHOS_PRD.md)
+[![Web](https://img.shields.io/badge/Web-Next.js_14-black?style=flat-square)](./apps/web)
+[![Mobile](https://img.shields.io/badge/Mobile-Expo_React_Native-indigo?style=flat-square)](./apps/mobile)
+[![Android APK](https://img.shields.io/badge/Android_APK-v0.2.0_Release-10B981?style=flat-square)](./release/wealthos-release.apk)
 
-WealthOS is a production-oriented, commercial multi-tenant personal wealth management and financial intelligence SaaS platform. Engineered for modern individuals, families, and high-net-worth investors, WealthOS provides absolute financial truth by uniting liquid bank accounts, income, spending, investment portfolios (NSE/BSE equities, mutual funds, gold, bonds, retirement schemes), physical assets, debts, and tax-critical documents into a single verifiable, double-entry general ledger.
-
----
-
-## 🏛️ ARCHITECTURAL PILLARS
-
-1. **Immutable Double-Entry General Ledger:**
-   Every balance update is anchored in balanced journal entries ($\sum \text{Debit} \equiv \sum \text{Credit}$) stored with PostgreSQL `NUMERIC(18, 4)` precision. Zero floating-point drift, zero unexplained balance jumps, complete historical auditability.
-2. **Universal Document Intelligence Pipeline:**
-   Ingest bank statements, broker contract notes, consolidated account statements (CAS), salary slips, and receipts across PDF, Excel, CSV, and image formats. Documents are parsed asynchronously via Celery and PyMuPDF/OCR, validated for arithmetic integrity, and held in an explicit **human review and approval gate** before posting to the ledger.
-3. **Multi-Asset Portfolio Engine with FIFO Cost-Basis:**
-   Native tracking for Indian capital markets (NSE/BSE equities, AMFI mutual funds, Sovereign Gold Bonds, EPF/PPF/NPS, FDs) with First-In, First-Out (FIFO) tax lot tracking for LTCG / STCG capital gains.
-4. **Human-Designed FinTech User Experience:**
-   Strict prohibition of AI-generated frontend UI. WealthOS features a handcrafted, information-dense, high-contrast dark foundation (`#0B0F17` canvas, `#111827` surface panels) built with Next.js 14, Tailwind CSS, shadcn/ui primitives, and Apache ECharts.
-5. **Deterministic AI Financial Copilot:**
-   Natural language financial intelligence grounded strictly in verified tenant-scoped database records and deterministic calculation tools. Zero write access to the ledger, zero fabricated figures.
-6. **Robust Multi-Tenant Security & Privacy:**
-   Row-level workspace isolation, Argon2id password hashing, TOTP multi-factor authentication, AES-256-GCM envelope encryption for integration secrets, and alignment with India's DPDP Act 2023 and RBI Account Aggregator guidelines.
+WealthOS is a production-oriented, multi-tenant personal wealth management and financial intelligence platform. Engineered for individuals, families, and high-net-worth investors, WealthOS unites liquid bank accounts, income, spending, investment portfolios (NSE/BSE equities, mutual funds, gold, bonds, retirement schemes), physical assets, debts, and tax-critical documents into a single verifiable **double-entry general ledger**.
 
 ---
 
-## 📁 REPOSITORY STRUCTURE
+## 📱 Android Mobile App (Release APK)
 
-```
+A pre-built production Android release APK is included in the repository:
+
+* **APK File:** [`release/wealthos-release.apk`](./release/wealthos-release.apk) (`59 MB`)
+* **SHA-256 Checksum:** `e5ae0f5dee4517d366d2f75232af65d0953e2fce5290fd6c0abb1e835cd14737` (verified in [`release/SHA256SUMS.txt`](./release/SHA256SUMS.txt))
+
+### Install on Android
+1. **Via USB (ADB):**
+   ```bash
+   adb install -r release/wealthos-release.apk
+   ```
+2. **Direct Install on Phone:**
+   Transfer `release/wealthos-release.apk` to your Android device, tap the file, and allow installation from this source.
+
+---
+
+## ✨ Working Functionalities
+
+### 1. Authentication, Multi-Tenancy & Security
+* **Registration & Login:** Argon2id password hashing, NIST SP 800-63B password policy validation, and automatic personal workspace provisioning.
+* **Email OTP Login:** 6-digit OTP verification via SMTP (`SMTPEmailAdapter` supporting Gmail App Passwords, Resend, or SendGrid) with rate limiting and lockout protection.
+* **Session Security:** JWT access tokens + rotating refresh tokens (RTR) with token-reuse detection, TOTP MFA, CSRF origin protection, and PostgreSQL Row-Level Security (RLS) tenant isolation.
+* **Cross-Device Sync:** Offline-first SQLite/AsyncStorage on mobile with cloud ledger snapshot sync (`/api/v1/sync/ledger-state`) so logging in on a second device automatically hydrates accounts, transactions, budgets, goals, and holdings.
+
+### 2. Double-Entry General Ledger & Cash Management
+* **Immutable Accounting Core:** Balanced journal entries ($\sum \text{Debit} \equiv \sum \text{Credit}$) stored with PostgreSQL `NUMERIC(18, 4)` precision, period locks, mirror reversals, and idempotency keys.
+* **Accounts & Transfers:** Savings, Current, Demat, Credit Card, and Loan accounts with transfer-neutral cash-flow tracking.
+
+### 3. Investments, Dividends & FIFO Tax Engine
+* **Portfolio Tracking:** Equities, Mutual Funds, Fixed Deposits, and Sovereign Gold Bonds with real-time market valuation and unrealized/realized P&L.
+* **FIFO Cost-Basis:** First-In, First-Out lot tracking for LTCG/STCG classification, corporate actions (stock splits), and dividend TDS withholding.
+
+### 4. Budgeting, Goals, Forecasting & India Tax Readiness
+* **Budget Envelopes:** Category spend limits with threshold alerts (`HEALTHY`, `WARNING`, `EXCEEDED`).
+* **Wealth Goals & Liabilities:** Milestone progress tracking, loan amortization schedules, and debt-to-asset solvency ratios.
+* **India Tax Readiness:** FY/AY mapping, New vs Old Regime comparison, and capital gains schedules.
+
+### 5. Document Intelligence, Reconciliation & AI Copilot
+* **OCR Statement Ingestion:** Upload bank/broker PDFs, Excel, CSV, or receipt images; asynchronous Celery OCR extraction with a human review & approval gate.
+* **AI Financial Copilot:** Natural-language queries grounded strictly in verified tenant-scoped ledger data with zero fabricated numbers.
+
+---
+
+## 📁 Repository Structure
+
+```text
 wealthos/
 ├── apps/
-│   ├── web/                     # Next.js 14 Web Application (Desktop & Tablet)
-│   └── mobile/                  # Expo React Native Application (iOS & Android)
+│   ├── web/                     # Next.js 14 Web Application
+│   └── mobile/                  # Expo React Native App (iOS & Android)
 ├── backend/
 │   ├── app/
-│   │   ├── api/                 # Versioned REST API Routers (/api/v1)
-│   │   ├── core/                # Config, DB engine, security, exceptions, middleware
-│   │   ├── domains/             # 26 Modular Financial Domains (Clean Architecture)
+│   │   ├── api/v1/              # Versioned REST API Routers (/api/v1)
+│   │   ├── core/                # Config, DB engine, RLS, security, middleware
+│   │   ├── domains/             # Modular Financial Domains
 │   │   ├── infrastructure/      # S3/MinIO, Redis, Celery app
-│   │   └── workers/             # Celery background tasks (OCR, reconciliations)
+│   │   └── workers/             # Celery background tasks
 │   ├── migrations/              # Alembic database migrations
-│   └── tests/                   # Pytest test suite (unit, integration, invariants)
+│   └── tests/                   # Pytest test suite (374 tests)
 ├── packages/
-│   ├── shared-types/            # Shared TypeScript & Pydantic models
-│   ├── design-tokens/           # Handcrafted FinTech design tokens
-│   └── api-client/              # Type-safe API client
-├── infrastructure/
-│   ├── docker/                  # Docker Compose & container configurations
-│   ├── monitoring/              # Observability dashboards
-│   └── deployment/              # Production deployment scripts
-├── docs/                        # Architecture, DB, API, Security specifications
-│   ├── architecture/
-│   │   ├── decisions/           # Architecture Decision Records (ADR-001 to ADR-010)
-│   │   ├── API_BOUNDARIES.md    # Domain boundaries & REST contracts
-│   │   ├── REQUIREMENTS_TRACEABILITY_MATRIX.md # RTM mapping requirements
-│   │   ├── SYSTEM_DIAGRAMS.md   # C4 diagrams & runtime topology
-│   │   └── THREAT_MODEL.md      # STRIDE threat model & DREAD ratings
-│   └── database/
-│       └── ER_DIAGRAM.md        # Relational ER diagram & constraint policies
-├── WEALTHOS_PRD.md              # Product Requirements Document
-├── WEALTHOS_SRS.md              # Software Requirements Specification (IEEE 830)
-├── SYSTEM_ARCHITECTURE.md       # Comprehensive System Architecture
-├── DATABASE_DESIGN.md           # Relational Database Schema & Data Dictionary
-├── SECURITY_ARCHITECTURE.md     # Security Architecture & Compliance
-└── README.md                    # Project Master Documentation
+│   ├── shared-types/            # Shared TypeScript types
+│   ├── design-tokens/           # WCAG-compliant FinTech design tokens
+│   └── api-client/              # Type-safe API client with token refresh
+├── release/
+│   ├── wealthos-release.apk     # Production Android APK (59 MB)
+│   └── SHA256SUMS.txt           # Cryptographic checksums
+├── vercel.json                  # Vercel deployment config for @wealthos/web
+├── render.yaml                  # Render blueprint for full-stack deployment
+└── README.md
 ```
 
 ---
 
-## 🗺️ PHASE-WISE ROADMAP
+## 🚀 Quickstart: Local Development
 
-- [x] **PHASE 0: Product Specification & Architecture Baseline** (PRD, SRS, System Architecture, Database Design, Security Architecture, ADRs, ERD, Threat Model, RTM) — Tag: `v0.1.0-phase0`
-- [x] **PHASE 1: Human-Designed UI/UX Specifications** (20 Domains IA, 16 User Journeys, 65 Reconciled Screens, WCAG AA Design Tokens, Usability Plan) — Tag: `v0.2.0-phase1`
-- [x] **PHASE 2: Repository & Infrastructure Foundation** (FastAPI async runtime, PostgreSQL 16, Redis 7, Celery queues, MinIO, Next.js 14 App Router, Expo mobile, Docker Compose, CI/CD)
-- [x] **PHASE 3: Authentication & Security Foundation** (Argon2id, TOTP MFA, session cookies, RBAC, tenant context, PostgreSQL Row-Level Security)
-- [x] **PHASE 4: Financial Accounting Engine** (Immutable double-entry general ledger, 52-account COA template, balance invariants, mirror reversals, multi-currency NUMERIC(18,4), period closures, reconciliation primitives)
-- [x] **PHASE 5: Income & Expenses** (Accounts, transactions, splits, categories, recurring bills)
-- [x] **PHASE 6: Assets & Liabilities** (Real estate, gold, loans, amortization schedules, net worth engine)
-- [x] **PHASE 7: Investment Portfolio & FIFO Engine** (Instruments, broker accounts, trades, FIFO lots, LTCG/STCG P&L)
-- [x] **PHASE 8: Dividends & Passive Income** (Announcements, TDS withholding, bank matching)
-- [x] **PHASE 9: Universal Document Intelligence** (PDF, Excel, OCR extraction pipeline, Canonical Financial Schema)
-- [x] **PHASE 10: Financial Reconciliation** (Duplicate detection, matching rules, human review & approval gate)
-- [x] **PHASE 11: Complete Application Dashboard** (Real-time financial metrics, cash flow, allocation charts, drill-downs)
-- [x] **PHASE 12: AI Financial Copilot** (Grounded natural language queries, deterministic calculations)
-- [x] **PHASE 13: Budgeting, Goals & Forecasting** (Envelopes, goal progress, savings rates)
-- [x] **PHASE 14: Mobile Application** (Expo React Native client for iOS & Android)
-- [x] **PHASE 15: Reports & Provider Integrations** (PDF/Excel exports, notifications, Account Aggregator hooks)
-- [x] **PHASE 16: Production Hardening** (Penetration testing, performance benchmarks, deployment)
-
----
-
-## 🚀 QUICKSTART: LOCAL DEVELOPMENT
-
-### Option A: Complete Docker Compose Cluster
+### 1. Start Backing Services & Backend API
 ```bash
-# Start all services (Database, Redis, MinIO, API, Celery Workers, Next.js Web)
-docker compose up -d
-
-# Verify system health
-curl http://localhost:8000/api/v1/health
-```
-
-### Option B: Local Hybrid Development
-```bash
-# 1. Start backing services in Docker
+# Start PostgreSQL, Redis, and MinIO
 docker compose up -d postgres redis minio minio-init
 
-# 2. Run backend API
+# Run FastAPI backend (port 8000)
 cd backend
-python3 -m pip install -e ".[dev]"
-uvicorn app.main:app --reload --port 8000
-
-# 3. Run Next.js web application
-npm run --workspace=@wealthos/web dev
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### Option C: Automated Testing
+### 2. Run Next.js Web Application
 ```bash
-# Run backend pytest suite (127 tests including full accounting engine & RLS)
-cd backend
-uv run pytest -v
+npm run build:packages
+npm run --workspace=@wealthos/web dev
+# Open http://localhost:3000
+```
 
-# Run frontend quality checks & vitest tests
-npm run typecheck
+### 3. Run Automated Tests
+```bash
+# Backend (374 tests)
+cd backend && .venv/bin/pytest -v
+
+# Monorepo Web, Mobile & Shared Packages (206 tests)
 npm test
-npm run --workspace=@wealthos/web lint
+npm run typecheck
 ```
 
 ---
 
-## 📄 LICENSE & SECURITY
-
-WealthOS is proprietary software. For vulnerability reporting, consult [SECURITY.md](./SECURITY.md).
+## ☁️ Deployment
+* **Web (Vercel):** Import the repository in [vercel.com/new](https://vercel.com/new) (auto-configured via [`vercel.json`](./vercel.json)) and set `BACKEND_API_INTERNAL_URL` to your public backend URL. See [`DEPLOY_TO_VERCEL_RENDER.md`](./DEPLOY_TO_VERCEL_RENDER.md) for details.
+* **Backend (Render):** Use [`render.yaml`](./render.yaml) Blueprint to provision `wealthos-api`, `wealthos-db`, and `wealthos-redis`.
