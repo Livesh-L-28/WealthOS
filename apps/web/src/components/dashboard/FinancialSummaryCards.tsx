@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { Landmark, ArrowUpRight, ArrowDownRight, Wallet, CreditCard } from 'lucide-react';
+import { Landmark, ArrowDownRight, Wallet, CreditCard } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { InfoTooltip } from '../ui/InfoTooltip';
 
-interface SummaryCardItem {
+export interface SummaryCardItem {
   id: string;
   label: string;
   termKey?: 'assets' | 'liabilities' | 'cash-flow';
@@ -17,33 +17,33 @@ interface SummaryCardItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const SUMMARY_ITEMS: SummaryCardItem[] = [
+const DEFAULT_SUMMARY_ITEMS: SummaryCardItem[] = [
   {
     id: 'assets',
     label: 'Total Assets',
     termKey: 'assets',
-    amount: 9430201.25,
-    change: '+5.2%',
+    amount: 0,
+    change: '0.0%',
     isPositive: true,
-    subtitle: 'Across 6 institutions',
+    subtitle: '0 connected accounts',
     icon: Landmark,
   },
   {
     id: 'liabilities',
     label: 'Total Liabilities',
     termKey: 'liabilities',
-    amount: 1892300.0,
-    change: '-2.1%',
-    isPositive: true, // Debt reduction is positive!
-    subtitle: 'Mortgages & credit cards',
+    amount: 0,
+    change: '0.0%',
+    isPositive: true,
+    subtitle: 'No active debt accounts',
     icon: CreditCard,
   },
   {
     id: 'income',
     label: 'Monthly Inflows',
     explanation: 'Total cash received this month from salary, professional advisory fees, and investment dividends.',
-    amount: 212000.0,
-    change: '+12.4%',
+    amount: 0,
+    change: '0.0%',
     isPositive: true,
     subtitle: 'Salary, advisory & dividends',
     icon: ArrowDownRight,
@@ -52,10 +52,10 @@ const SUMMARY_ITEMS: SummaryCardItem[] = [
     id: 'expenses',
     label: 'Monthly Outflows',
     explanation: 'Total settled expenditures across all connected bank accounts and cards for the period.',
-    amount: 151550.0,
-    change: '-9.9%',
-    isPositive: true, // Lower spending is positive!
-    subtitle: '84.2% of monthly budget',
+    amount: 0,
+    change: '0.0%',
+    isPositive: true,
+    subtitle: '0% of monthly budget',
     icon: Wallet,
   },
 ];
@@ -65,7 +65,7 @@ export interface FinancialSummaryCardsProps {
 }
 
 export function FinancialSummaryCards({ items }: FinancialSummaryCardsProps = {}) {
-  const displayItems = items || SUMMARY_ITEMS;
+  const displayItems = items && items.length > 0 ? items : DEFAULT_SUMMARY_ITEMS;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

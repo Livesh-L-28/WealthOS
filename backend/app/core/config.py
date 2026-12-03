@@ -112,6 +112,12 @@ class Settings(BaseSettings):
     EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS: int = Field(
         default=24, description="Email verification token validity in hours"
     )
+    SMTP_HOST: str = Field(default="smtp.gmail.com", description="SMTP server hostname")
+    SMTP_PORT: int = Field(default=587, description="SMTP server port")
+    SMTP_USER: str | None = Field(default=None, description="SMTP login username / email")
+    SMTP_PASSWORD: str | None = Field(default=None, description="SMTP login password or app password")
+    SMTP_FROM_EMAIL: str | None = Field(default=None, description="Sender email address")
+    SMTP_USE_TLS: bool = Field(default=True, description="Enable STARTTLS for SMTP")
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = Field(
         default=30, description="Password reset token validity in minutes"
     )

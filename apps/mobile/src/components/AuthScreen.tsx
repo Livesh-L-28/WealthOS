@@ -35,7 +35,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [otpStep, setOtpStep] = useState<'REQUEST' | 'VERIFY'>('REQUEST');
   const [otpIdentifier, setOtpIdentifier] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [debugOtp, setDebugOtp] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
 
   // Sign In State - Clean empty fields for fresh installation
@@ -81,7 +80,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       if (response.ok && data?.success) {
         setOtpStep('VERIFY');
-        setDebugOtp(data.debug_otp || null);
         setResendTimer(30);
         onShowToast?.(data.message || `Verification code dispatched to ${cleanId}`);
       } else {
@@ -563,27 +561,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
-
-                {/* Test Helper / Debug OTP Banner */}
-                {debugOtp && (
-                  <View style={[styles.otpTestBox, { backgroundColor: isDark ? '#1E293B' : '#EFF6FF', borderColor: theme.colors.primary }]}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.otpTestTitle, { color: theme.colors.primary }]}>
-                        🔑 Verification Code
-                      </Text>
-                      <Text style={[styles.otpTestCode, { color: theme.colors.textPrimary }]}>
-                        {debugOtp}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      style={[styles.otpFillBtn, { backgroundColor: theme.colors.primary }]}
-                      onPress={() => setOtpCode(debugOtp)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={styles.otpFillBtnText}>Auto-Fill</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
 
                 <TextInput
                   style={[

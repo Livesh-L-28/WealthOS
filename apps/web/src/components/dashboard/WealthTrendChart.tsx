@@ -1,9 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ArrowUpRight, ShieldCheck, Activity, GitCommit } from 'lucide-react';
-import { Badge } from '../ui/Badge';
-import { InfoTooltip } from '../ui/InfoTooltip';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import {
   ChartContainer,
   ChartTimeRange,
@@ -20,65 +18,42 @@ interface DataPoint {
   value: number;
 }
 
-const HISTORICAL_DATA: Record<ChartTimeRange, DataPoint[]> = {
-  '1M': [
-    { label: 'Oct 10', date: '10 Oct 2026', value: 7195050 },
-    { label: 'Oct 15', date: '15 Oct 2026', value: 7240200 },
-    { label: 'Oct 20', date: '20 Oct 2026', value: 7298500 },
-    { label: 'Oct 25', date: '25 Oct 2026', value: 7380000 },
-    { label: 'Oct 30', date: '30 Oct 2026', value: 7425100 },
-    { label: 'Nov 04', date: '04 Nov 2026', value: 7490000 },
-    { label: 'Nov 08', date: '08 Nov 2026', value: 7537901.25 },
-  ],
-  '3M': [
-    { label: 'Aug', date: 'August 2026', value: 6820000 },
-    { label: 'Sep', date: 'September 2026', value: 7050000 },
-    { label: 'Oct', date: 'October 2026', value: 7350000 },
-    { label: 'Nov', date: 'November 2026', value: 7537901.25 },
-  ],
-  '6M': [
-    { label: 'May', date: 'May 2026', value: 6410000 },
-    { label: 'Jun', date: 'June 2026', value: 6580000 },
-    { label: 'Jul', date: 'July 2026', value: 6720000 },
-    { label: 'Aug', date: 'August 2026', value: 6890000 },
-    { label: 'Sep', date: 'September 2026', value: 7180000 },
-    { label: 'Nov', date: 'November 2026', value: 7537901.25 },
-  ],
-  '1Y': [
-    { label: 'Q4 25', date: 'Q4 2025', value: 5920000 },
-    { label: 'Q1 26', date: 'Q1 2026', value: 6250000 },
-    { label: 'Q2 26', date: 'Q2 2026', value: 6680000 },
-    { label: 'Q3 26', date: 'Q3 2026', value: 7120000 },
-    { label: 'Q4 26', date: 'Q4 2026', value: 7537901.25 },
-  ],
-  'ALL': [
-    { label: '2023', date: 'Year 2023', value: 4100000 },
-    { label: '2024', date: 'Year 2024', value: 5350000 },
-    { label: '2025', date: 'Year 2025', value: 6400000 },
-    { label: '2026', date: 'Year 2026', value: 7537901.25 },
-  ],
-};
+interface WealthOverviewCardProps {
+  netWorth?: number;
+  inflows?: number;
+  outflows?: number;
+  series?: DataPoint[];
+}
 
-const WATERFALL_STEPS: WaterfallStep[] = [
-  { label: 'Oct 10 Net', sublabel: 'Starting Net Worth', amount: 7195050, isTotal: true, color: '#475569' },
-  { label: 'Income', sublabel: 'Salary & Inflows', amount: 212000, color: '#10B981' },
-  { label: 'Expenses', sublabel: 'Living Costs & Burn', amount: -151550, color: '#EF4444' },
-  { label: 'Market Gains', sublabel: 'Unrealized MF/Equity Gains', amount: 324401.25, color: '#10B981' },
-  { label: 'Debt EMI', sublabel: 'Principal Amortization', amount: -42000, color: '#F59E0B' },
-  { label: 'Nov 08 Net', sublabel: 'Current Reconciled Net Worth', amount: 7537901.25, isTotal: true, color: '#059669' },
-];
-
-export function WealthOverviewCard() {
+export function WealthOverviewCard({
+  netWorth = 0,
+  inflows = 0,
+  outflows = 0,
+  series,
+}: WealthOverviewCardProps) {
   const [range, setRange] = useState<ChartTimeRange>('1M');
   const [viewMode, setViewMode] = useState<'trend' | 'waterfall'>('trend');
 
-  const data = HISTORICAL_DATA[range];
+  const todayLabel = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  const todayFull = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const data: DataPoint[] =
+    series && series.length > 0
+      ? series
+      : [{ label: todayLabel, date: todayFull, value: netWorth }];
+
   const startVal = data[0].value;
   const currentVal = data[data.length - 1].value;
   const delta = currentVal - startVal;
-  const deltaPct = (delta / startVal) * 100;
+  const deltaPct = startVal !== 0 ? (delta / Math.abs(startVal)) * 100 : 0;
 
-  // Table fallback columns and rows
+  const waterfallSteps: WaterfallStep[] = [
+    { label: 'Opening Net', sublabel: 'Period Baseline', amount: Math.max(0, currentVal - (inflows - outflows)), isTotal: true, color: '#475569' },
+    { label: 'Inflows', sublabel: 'Income & Credits', amount: inflows, color: '#10B981' },
+    { label: 'Outflows', sublabel: 'Expenses & Debits', amount: -Math.abs(outflows), color: '#EF4444' },
+    { label: 'Current Net', sublabel: 'Reconciled Net Worth', amount: currentVal, isTotal: true, color: '#059669' },
+  ];
+
   const tableColumns = [
     { key: 'date', label: 'Valuation Date' },
     { key: 'label', label: 'Milestone' },
@@ -90,13 +65,15 @@ export function WealthOverviewCard() {
     date: d.date,
     label: d.label,
     value: d.value,
-    growthPct: ((d.value - startVal) / startVal) * 100,
+    growthPct: startVal !== 0 ? ((d.value - startVal) / Math.abs(startVal)) * 100 : 0,
   }));
 
-  const narrativeText = `In this ${range} window, consolidated net worth expanded by ${formatCurrency(
-    delta,
-    { showSign: true }
-  )} (${formatPercentage(deltaPct)}) through disciplined operating cash surplus and mutual fund capital gains.`;
+  const narrativeText =
+    currentVal === 0 && inflows === 0 && outflows === 0
+      ? 'No net worth history recorded yet. Link a bank or investment account to start tracking your double-entry net worth.'
+      : `In this ${range} window, consolidated net worth is ${formatCurrency(currentVal)} (${formatCurrency(delta, {
+          showSign: true,
+        })}, ${formatPercentage(deltaPct)}).`;
 
   return (
     <ChartContainer
@@ -108,7 +85,7 @@ export function WealthOverviewCard() {
         variant: 'positive',
         icon: <ShieldCheck className="w-3 h-3" />,
       }}
-      valuationDate="Updated Today at 11:50 AM"
+      valuationDate={`Updated ${todayFull}`}
       timeRange={range}
       onTimeRangeChange={setRange}
       summaryNarrative={narrativeText}
@@ -145,7 +122,6 @@ export function WealthOverviewCard() {
         />
       }
     >
-      {/* KPI Display Header */}
       <div className="flex items-baseline gap-3 mb-4">
         <span className="text-3xl font-bold tracking-tight text-[#0F172A] font-mono">
           {formatCurrency(currentVal)}
@@ -156,8 +132,14 @@ export function WealthOverviewCard() {
         </span>
       </div>
 
-      {/* Visual Chart Switcher */}
-      {viewMode === 'trend' ? (
+      {currentVal === 0 && data.length <= 1 ? (
+        <div className="h-44 rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] flex flex-col items-center justify-center text-center px-4">
+          <p className="text-xs font-semibold text-[#0F172A]">No net worth history yet</p>
+          <p className="text-[11px] text-[#64748B] mt-1">
+            Add an account or record a transaction to visualize your wealth trajectory.
+          </p>
+        </div>
+      ) : viewMode === 'trend' ? (
         <FinancialAreaChart
           data={data}
           color="#10B981"
@@ -167,7 +149,7 @@ export function WealthOverviewCard() {
         />
       ) : (
         <FinancialWaterfallChart
-          steps={WATERFALL_STEPS}
+          steps={waterfallSteps}
           accessibleDescription="Net Worth Movement Waterfall Walk"
         />
       )}

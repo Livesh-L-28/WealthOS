@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from celery.exceptions import Retry
 
+from app.core.config import settings
 from app.infrastructure.celery_app import (
     RELEASE_LOCK_LUA_SCRIPT,
     CeleryLockError,
@@ -122,17 +123,22 @@ async def test_task_idempotency_locking_fail_closed():
 
 
 def test_check_celery_health():
-    with patch.object(celery_app, "connection") as mock_conn:
-        mock_instance = mock_conn.return_value
-        status = check_celery_health()
-        assert status["status"] == "healthy"
-        mock_instance.connect.assert_called_once()
-        mock_instance.release.assert_called_once()
+    orig_eager = getattr(celery_app.conf, "task_always_eager", False)
+    try:
+        celery_app.conf.task_always_eager = False
+        with patch.object(celery_app, "connection_for_write") as mock_conn:
+            mock_instance = mock_conn.return_value
+            status = check_celery_health()
+            assert status["status"] == "healthy"
+            mock_instance.connect.assert_called_once()
+            mock_instance.release.assert_called_once()
 
-    # Unhealthy state when connection fails
-    with patch.object(celery_app, "connection") as mock_conn:
-        mock_instance = mock_conn.return_value
-        mock_instance.connect.side_effect = Exception("Connection refused to Redis broker")
-        status = check_celery_health()
-        assert status["status"] == "unhealthy"
-        assert "Connection refused" in status["error"]
+        # Unhealthy state when connection fails in production mode
+        with patch.object(settings, "ENVIRONMENT", "production"), patch.object(celery_app, "connection_for_write") as mock_conn:
+            mock_instance = mock_conn.return_value
+            mock_instance.connect.side_effect = Exception("Connection refused to Redis broker")
+            status = check_celery_health()
+            assert status["status"] == "unhealthy"
+            assert "Connection refused" in status["error"]
+    finally:
+        celery_app.conf.task_always_eager = orig_eager

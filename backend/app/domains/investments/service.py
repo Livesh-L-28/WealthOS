@@ -8,8 +8,10 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.cash.models import FinancialAccount
 from app.domains.investments.models import (
     CorporateAction,
     FinancialInstrument,
@@ -61,6 +63,16 @@ class InvestmentService:
         if not inst:
             raise ValueError(f"Instrument {payload.instrument_id} not found")
 
+        acct_stmt = select(FinancialAccount).where(
+            FinancialAccount.id == payload.account_id,
+            FinancialAccount.tenant_id == tenant_id,
+        )
+        acct = (await self.repo.session.execute(acct_stmt)).scalar_one_or_none()
+        if not acct:
+            raise ValueError(
+                f"Financial account {payload.account_id} not found for tenant {tenant_id}"
+            )
+
         gross_amount = (payload.quantity * payload.unit_price).quantize(Decimal("0.0001"))
         net_amount = (gross_amount + payload.fee_amount + payload.tax_amount).quantize(Decimal("0.0001"))
 
@@ -105,6 +117,16 @@ class InvestmentService:
         inst = await self.repo.get_instrument(payload.instrument_id)
         if not inst:
             raise ValueError(f"Instrument {payload.instrument_id} not found")
+
+        acct_stmt = select(FinancialAccount).where(
+            FinancialAccount.id == payload.account_id,
+            FinancialAccount.tenant_id == tenant_id,
+        )
+        acct = (await self.repo.session.execute(acct_stmt)).scalar_one_or_none()
+        if not acct:
+            raise ValueError(
+                f"Financial account {payload.account_id} not found for tenant {tenant_id}"
+            )
 
         # 1. Retrieve all open/partially disposed lots in FIFO order
         lots = await self.repo.list_holding_lots(

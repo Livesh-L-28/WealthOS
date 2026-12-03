@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ArrowUpRight, ShieldCheck, Layers, PieChart } from 'lucide-react';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import {
   ChartContainer,
   FinancialDonutChart,
@@ -12,50 +12,44 @@ import {
 } from '../charts';
 import { formatCurrency, formatPercentage } from '@/lib/formatters';
 
-const ALLOCATION_DATA: DonutSlice[] = [
-  { id: 'eq', label: 'Indian Equities (NSE/BSE)', value: 1941967.44, color: '#10B981' },
-  { id: 'mf', label: 'Direct Mutual Funds', value: 1572068.88, color: '#6475D8' },
-  { id: 'debt', label: 'Fixed Deposits & Sovereign Debt', value: 739797.12, color: '#F59E0B' },
-  { id: 'gold', label: 'Gold & Sovereign Gold Bonds', value: 369898.56, color: '#0D9488' },
-];
+interface PortfolioAllocationChartProps {
+  allocations?: DonutSlice[];
+  sectors?: HorizontalBarItem[];
+  totalValue?: number;
+  investedCapital?: number;
+  realizedPl?: number;
+}
 
-const SECTOR_EXPOSURE: HorizontalBarItem[] = [
-  { id: 'bfsi', label: 'Banking & Financial Services', value: 1150000, secondaryValue: 1200000, color: '#10B981' },
-  { id: 'it', label: 'Technology & Cloud IT', value: 920000, secondaryValue: 1000000, color: '#6475D8' },
-  { id: 'cons', label: 'Consumer Goods & Retail', value: 680000, secondaryValue: 800000, color: '#0D9488' },
-  { id: 'pharma', label: 'Healthcare & Pharmaceuticals', value: 540000, secondaryValue: 600000, color: '#8B5CF6' },
-  { id: 'energy', label: 'Renewable Energy & Power', value: 410000, secondaryValue: 500000, color: '#F59E0B' },
-];
-
-export function PortfolioAllocationChart() {
+export function PortfolioAllocationChart({
+  allocations = [],
+  sectors = [],
+  totalValue = 0,
+  investedCapital = 0,
+  realizedPl = 0,
+}: PortfolioAllocationChartProps) {
   const [viewMode, setViewMode] = useState<'asset-class' | 'sectors'>('asset-class');
 
-  const totalValue = 4623732.0;
-  const investedCapital = 3468964.0;
   const unrealizedPl = totalValue - investedCapital;
-  const unrealizedPlPct = (unrealizedPl / investedCapital) * 100;
-  const realizedPl = 185400.0;
+  const unrealizedPlPct = investedCapital > 0 ? (unrealizedPl / investedCapital) * 100 : 0;
 
-  // Table fallback columns and rows
   const tableColumns = [
     { key: 'label', label: 'Asset Class' },
     { key: 'value', label: 'Current Valuation (₹)', isCurrency: true, align: 'right' as const },
     { key: 'sharePct', label: 'Portfolio Share (%)', isPercentage: true, align: 'right' as const },
   ];
 
-  const tableData = ALLOCATION_DATA.map((d) => ({
+  const tableData = allocations.map((d) => ({
     label: d.label,
     value: d.value,
-    sharePct: (d.value / totalValue) * 100,
+    sharePct: totalValue > 0 ? (d.value / totalValue) * 100 : 0,
   }));
 
-  const narrativeText = `Total portfolio value of ${formatCurrency(
-    totalValue
-  )} reflects ${formatCurrency(unrealizedPl, { showSign: true })} (${formatPercentage(
-    unrealizedPlPct
-  )}) unrealized mark-to-market appreciation. Realized gains of ${formatCurrency(
-    realizedPl
-  )} booked in FY 2026-27.`;
+  const narrativeText =
+    totalValue === 0 && allocations.length === 0
+      ? 'No investment holdings recorded yet. Add equities, mutual funds, or fixed deposits to track asset allocation and XIRR.'
+      : `Total portfolio value of ${formatCurrency(totalValue)} reflects ${formatCurrency(unrealizedPl, {
+          showSign: true,
+        })} (${formatPercentage(unrealizedPlPct)}) unrealized mark-to-market appreciation.`;
 
   return (
     <ChartContainer
@@ -67,7 +61,7 @@ export function PortfolioAllocationChart() {
         variant: 'positive',
         icon: <ShieldCheck className="w-3 h-3" />,
       }}
-      valuationDate="BSE/NSE Close: Today 15:30 IST"
+      valuationDate="Live Portfolio Sync"
       summaryNarrative={narrativeText}
       rightAction={
         <div className="flex items-center bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-0.5 ml-1">
@@ -101,13 +95,12 @@ export function PortfolioAllocationChart() {
           summaryRow={{
             label: 'Total Reconciled Portfolio',
             value: totalValue,
-            sharePct: 100.0,
+            sharePct: totalValue > 0 ? 100.0 : 0,
           }}
           filename="wealthos_portfolio_allocation.csv"
         />
       }
     >
-      {/* KPI Stats Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
         <div>
           <span className="text-[11px] text-[#64748B] font-medium block">Portfolio Value</span>
@@ -122,10 +115,10 @@ export function PortfolioAllocationChart() {
           </span>
         </div>
         <div>
-          <span className="text-[11px] text-[#64748B] font-medium block">Unrealized P&L</span>
+          <span className="text-[11px] text-[#64748B] font-medium block">Unrealized P&amp;L</span>
           <span className="text-base font-bold font-mono text-[#10B981] flex items-center">
             <ArrowUpRight className="w-3.5 h-3.5 mr-0.5" />
-            +{formatCurrency(unrealizedPl, { notation: 'compact' })} ({formatPercentage(unrealizedPlPct)})
+            {formatCurrency(unrealizedPl, { notation: 'compact', showSign: true })} ({formatPercentage(unrealizedPlPct)})
           </span>
         </div>
         <div>
@@ -136,10 +129,16 @@ export function PortfolioAllocationChart() {
         </div>
       </div>
 
-      {/* Switch between Donut and Sector Bars */}
-      {viewMode === 'asset-class' ? (
+      {allocations.length === 0 && sectors.length === 0 ? (
+        <div className="h-44 rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] flex flex-col items-center justify-center text-center px-4">
+          <p className="text-xs font-semibold text-[#0F172A]">No investment holdings recorded yet</p>
+          <p className="text-[11px] text-[#64748B] mt-1">
+            Add equities, mutual funds, or fixed deposits to view asset allocation.
+          </p>
+        </div>
+      ) : viewMode === 'asset-class' ? (
         <FinancialDonutChart
-          slices={ALLOCATION_DATA}
+          slices={allocations}
           totalValue={totalValue}
           centerLabel="Portfolio"
           accessibleDescription="Multi-Asset Allocation Donut Chart"
@@ -150,7 +149,7 @@ export function PortfolioAllocationChart() {
             Sector Weightings vs Target Allocation Limits
           </p>
           <FinancialHorizontalBarChart
-            items={SECTOR_EXPOSURE}
+            items={sectors}
             showComparison={true}
             accessibleDescription="Sector Exposure Ranking Bars"
           />

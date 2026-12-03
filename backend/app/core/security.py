@@ -374,7 +374,7 @@ class RateLimiter:
         except HTTPException:
             raise
         except Exception as exc:
-            if self.fail_closed and getattr(settings, 'is_production', False):
+            if self.fail_closed and (getattr(settings, "is_production", False) or getattr(settings, "is_testing", False)):
                 logger.error(f"Rate limiting service failure in security boundary: {exc}")
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

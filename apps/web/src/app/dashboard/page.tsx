@@ -1,30 +1,28 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   UploadCloud,
   PlusCircle,
   Sparkles,
-  Download,
-  Calendar,
-  Layers,
-  ArrowRight,
-  TrendingUp,
+  Landmark,
   ArrowRightLeft,
   DollarSign,
+  ArrowDownRight,
+  Wallet,
+  CreditCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { WealthOverviewCard } from '@/components/dashboard/WealthTrendChart';
-import { FinancialSummaryCards } from '@/components/dashboard/FinancialSummaryCards';
-import { CashFlowChart } from '@/components/dashboard/CashFlowChart';
+import { FinancialSummaryCards, SummaryCardItem } from '@/components/dashboard/FinancialSummaryCards';
+import { CashFlowChart, MonthlyCashFlow } from '@/components/dashboard/CashFlowChart';
 import { PortfolioAllocationChart } from '@/components/dashboard/PortfolioAllocationChart';
-import { BudgetProgressCard } from '@/components/dashboard/BudgetProgressCard';
+import { BudgetProgressCard, BudgetCategory } from '@/components/dashboard/BudgetProgressCard';
 import { FinancialHealthCard } from '@/components/dashboard/FinancialHealthCard';
-import { FinancialGoalsCard } from '@/components/dashboard/FinancialGoalsCard';
+import { FinancialGoalsCard, GoalSummary } from '@/components/dashboard/FinancialGoalsCard';
 import { RecentTransactionsTable } from '@/components/dashboard/RecentTransactionsTable';
-import { RecentActivityCard } from '@/components/dashboard/RecentActivityCard';
+import { RecentActivityCard, ActivityEvent } from '@/components/dashboard/RecentActivityCard';
 import { QuickActionsCard } from '@/components/dashboard/QuickActionsCard';
 import {
   DashboardExecutiveSummary,
@@ -43,6 +41,7 @@ import { CreateGoalModal } from '@/components/modals/CreateGoalModal';
 import { UploadDocumentModal } from '@/components/modals/UploadDocumentModal';
 import { TransferFundsModal } from '@/components/modals/TransferFundsModal';
 import { RecordIncomeModal } from '@/components/modals/RecordIncomeModal';
+import { apiClient } from '@/lib/api';
 
 const DEFAULT_CARD_CONFIG: DashboardCardConfig[] = [
   { id: 'wealth-trend', label: 'Net Worth Trajectory', description: 'Consolidated area chart with historical milestones', visible: true },
@@ -61,21 +60,186 @@ export default function DashboardPage() {
   const [period, setPeriod] = useState<DashboardPeriod>('1M');
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [cards, setCards] = useState<DashboardCardConfig[]>(DEFAULT_CARD_CONFIG);
-
-  // Modal states
   const [activeModal, setActiveModal] = useState<
     'account' | 'transaction' | 'investment' | 'budget' | 'goal' | 'document' | 'transfer' | 'income' | null
   >(null);
 
-  // Global keyboard shortcuts for fast executive usability
-  React.useEffect(() => {
+  // Live backend state (zero demo data)
+  const [totalAssets, setTotalAssets] = useState(0);
+  const [liquidAssets, setLiquidAssets] = useState(0);
+  const [investedAssets, setInvestedAssets] = useState(0);
+  const [totalLiabilities, setTotalLiabilities] = useState(0);
+  const [accountCount, setAccountCount] = useState(0);
+  const [inflows, setInflows] = useState(0);
+  const [outflows, setOutflows] = useState(0);
+  const [cashFlowData, setCashFlowData] = useState<MonthlyCashFlow[]>([]);
+  const [budgets, setBudgets] = useState<BudgetCategory[]>([]);
+  const [goals, setGoals] = useState<GoalSummary[]>([]);
+  const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
+  const [activities, setActivities] = useState<ActivityEvent[]>([]);
+  const [portfolioValue, setPortfolioValue] = useState(0);
+  const [investedCapital, setInvestedCapital] = useState(0);
+  const [realizedPl, setRealizedPl] = useState(0);
+  const [hasDocuments, setHasDocuments] = useState(false);
+
+  const loadDashboardData = useCallback(async () => {
+    if (!apiClient.getAuthToken()) return;
+    try {
+      const [accRes, tbRes, jrnRes, bdgRes, goalRes, portRes, docRes] = await Promise.allSettled([
+        (apiClient as any).request('/api/v1/accounting/accounts?is_active=true'),
+        (apiClient as any).request('/api/v1/accounting/reports/trial-balance'),
+        (apiClient as any).request('/api/v1/accounting/journals?limit=25'),
+        (apiClient as any).request('/api/v1/budgets?is_active=true'),
+        (apiClient as any).request('/api/v1/goals'),
+        (apiClient as any).request('/api/v1/investments/portfolio'),
+        (apiClient as any).request('/api/v1/documents'),
+      ]);
+
+      // Accounts & Trial Balance
+      const rawAccounts = accRes.status === 'fulfilled'
+        ? (Array.isArray(accRes.value) ? accRes.value : accRes.value?.data || [])
+        : [];
+      const tbAccounts = tbRes.status === 'fulfilled'
+        ? (tbRes.value?.accounts || tbRes.value?.data?.accounts || [])
+        : [];
+
+      const balMap = new Map<string, number>();
+      for (const item of tbAccounts) {
+        const deb = parseFloat(item?.debit_balance || '0') || 0;
+        const cred = parseFloat(item?.credit_balance || '0') || 0;
+        balMap.set(item.account_id, item.normal_balance === 'DEBIT' ? deb - cred : cred - deb);
+      }
+
+      let assetsSum = 0;
+      let liabSum = 0;
+      let liquidSum = 0;
+      let acctCnt = 0;
+      for (const a of rawAccounts) {
+        if (!a || a.is_active === false) continue;
+        const bal = balMap.get(a.id) ?? 0;
+        if (a.account_type === 'ASSET') {
+          acctCnt++;
+          assetsSum += bal;
+          const lower = String(a.account_name || '').toLowerCase();
+          if (!lower.includes('demat') && !lower.includes('equit')) {
+            liquidSum += bal;
+          }
+        } else if (a.account_type === 'LIABILITY') {
+          acctCnt++;
+          liabSum += Math.abs(bal);
+        }
+      }
+      setAccountCount(acctCnt);
+      setTotalAssets(assetsSum);
+      setTotalLiabilities(liabSum);
+      setLiquidAssets(liquidSum);
+
+      // Portfolio
+      if (portRes.status === 'fulfilled' && portRes.value) {
+        const p = portRes.value?.data || portRes.value;
+        const pv = parseFloat(p?.total_market_value || p?.market_value || '0') || 0;
+        const ic = parseFloat(p?.total_cost_basis || p?.invested_capital || '0') || 0;
+        const rp = parseFloat(p?.realized_pnl || '0') || 0;
+        setPortfolioValue(pv);
+        setInvestedCapital(ic);
+        setRealizedPl(rp);
+        setInvestedAssets(pv);
+      }
+
+      // Journals -> Cash flow & Recent Transactions
+      const rawJournals = jrnRes.status === 'fulfilled'
+        ? (Array.isArray(jrnRes.value) ? jrnRes.value : jrnRes.value?.items || jrnRes.value?.data || [])
+        : [];
+      let inf = 0;
+      let outf = 0;
+      const mappedTx = rawJournals.slice(0, 10).map((j: any) => {
+        const amt = parseFloat(j?.total_debit || j?.amount || '0') || 0;
+        const desc = j?.description || 'Journal Entry';
+        const isCredit = String(j?.entry_type || '').toUpperCase().includes('INCOME') ||
+          String(desc).toLowerCase().includes('salary') ||
+          String(desc).toLowerCase().includes('dividend');
+        if (isCredit) inf += amt;
+        else outf += amt;
+        return {
+          id: j.id || `JE-${Date.now()}`,
+          name: desc,
+          account: j.reference_id || 'General Ledger',
+          category: j.entry_type || 'STANDARD',
+          date: j.entry_date ? String(j.entry_date).slice(0, 10) : 'Today',
+          amount: amt,
+          type: isCredit ? 'CREDIT' : 'DEBIT',
+          status: 'RECONCILED' as const,
+        };
+      });
+      setInflows(inf);
+      setOutflows(outf);
+      setRecentTransactions(mappedTx);
+      if (inf > 0 || outf > 0) {
+        const monthLabel = new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        setCashFlowData([{ month: monthLabel, sublabel: `${monthLabel} (MTD)`, income: inf, expenses: outf, net: inf - outf }]);
+      } else {
+        setCashFlowData([]);
+      }
+
+      // Budgets
+      const rawBudgets = bdgRes.status === 'fulfilled'
+        ? (Array.isArray(bdgRes.value) ? bdgRes.value : bdgRes.value?.data || [])
+        : [];
+      setBudgets(
+        rawBudgets.map((b: any) => {
+          const allocs = Array.isArray(b.allocations) ? b.allocations : [];
+          const spent = b.total_spent !== undefined
+            ? parseFloat(b.total_spent || '0') || 0
+            : allocs.reduce((s: number, a: any) => s + (parseFloat(a?.spent_amount || '0') || 0), 0);
+          const allocated = parseFloat(b.total_amount ?? b.total_budgeted ?? '0') || 0;
+          const pct = allocated > 0 ? (spent / allocated) * 100 : 0;
+          return {
+            id: b.id,
+            name: b.name || 'Budget Envelope',
+            allocated,
+            spent,
+            status: pct > 100 ? 'EXCEEDED' : pct > 85 ? 'WARNING' : 'HEALTHY',
+          };
+        })
+      );
+
+      // Goals
+      const rawGoals = goalRes.status === 'fulfilled'
+        ? (Array.isArray(goalRes.value) ? goalRes.value : goalRes.value?.data || [])
+        : [];
+      setGoals(
+        rawGoals.map((g: any) => ({
+          id: g.id,
+          title: g.name || 'Wealth Goal',
+          current: parseFloat(g.current_amount || '0') || 0,
+          target: parseFloat(g.target_amount || '0') || 0,
+          targetDate: g.target_date ? String(g.target_date).slice(0, 10) : 'TBD',
+          monthly: parseFloat(g.monthly_contribution || '0') || 0,
+        }))
+      );
+
+      // Documents
+      const rawDocs = docRes.status === 'fulfilled'
+        ? (Array.isArray(docRes.value) ? docRes.value : docRes.value?.data || [])
+        : [];
+      setHasDocuments(rawDocs.length > 0);
+      setActivities([]);
+    } catch {
+      // Keep clean zero state if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (
         target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       ) {
         return;
       }
@@ -105,19 +269,11 @@ export default function DashboardPage() {
   }, []);
 
   const handleToggleCard = (id: string) => {
-    setCards((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, visible: !c.visible } : c))
-    );
+    setCards((prev) => prev.map((c) => (c.id === id ? { ...c, visible: !c.visible } : c)));
   };
 
-  const handleResetDefaults = () => {
-    setCards(DEFAULT_CARD_CONFIG);
-  };
-
-  const isCardVisible = (id: string) => {
-    const card = cards.find((c) => c.id === id);
-    return card ? card.visible : true;
-  };
+  const handleResetDefaults = () => setCards(DEFAULT_CARD_CONFIG);
+  const isCardVisible = (id: string) => cards.find((c) => c.id === id)?.visible ?? true;
 
   const handleTriggerAction = (key: string) => {
     if (key === 'account') setActiveModal('account');
@@ -128,9 +284,57 @@ export default function DashboardPage() {
     if (key === 'document') setActiveModal('document');
   };
 
+  const netWorth = totalAssets - totalLiabilities;
+  const goalsSaved = goals.reduce((s, g) => s + g.current, 0);
+  const goalsTarget = goals.reduce((s, g) => s + g.target, 0);
+  const goalsProgressPct = goalsTarget > 0 ? (goalsSaved / goalsTarget) * 100 : 0;
+  const budgetPool = budgets.reduce((s, b) => s + b.allocated, 0);
+
+  const summaryItems: SummaryCardItem[] = [
+    {
+      id: 'assets',
+      label: 'Total Assets',
+      termKey: 'assets',
+      amount: totalAssets,
+      change: totalAssets > 0 ? 'Live' : '0.0%',
+      isPositive: true,
+      subtitle: `${accountCount} connected account${accountCount === 1 ? '' : 's'}`,
+      icon: Landmark,
+    },
+    {
+      id: 'liabilities',
+      label: 'Total Liabilities',
+      termKey: 'liabilities',
+      amount: totalLiabilities,
+      change: totalLiabilities > 0 ? 'Live' : '0.0%',
+      isPositive: true,
+      subtitle: totalLiabilities > 0 ? 'Loans & credit lines' : 'No active debt accounts',
+      icon: CreditCard,
+    },
+    {
+      id: 'income',
+      label: 'Monthly Inflows',
+      explanation: 'Total cash received this month from salary, professional advisory fees, and investment dividends.',
+      amount: inflows,
+      change: inflows > 0 ? 'Live' : '0.0%',
+      isPositive: true,
+      subtitle: 'Salary, advisory & dividends',
+      icon: ArrowDownRight,
+    },
+    {
+      id: 'expenses',
+      label: 'Monthly Outflows',
+      explanation: 'Total settled expenditures across all connected bank accounts and cards for the period.',
+      amount: outflows,
+      change: outflows > 0 ? 'Live' : '0.0%',
+      isPositive: true,
+      subtitle: budgetPool > 0 ? `${((outflows / budgetPool) * 100).toFixed(1)}% of monthly budget` : '0% of monthly budget',
+      icon: Wallet,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Page Title & Context Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-[#E2E8F0]">
         <div>
           <div className="flex items-center gap-2">
@@ -148,66 +352,31 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-[#E2E8F0] text-xs font-medium text-[#0F172A]">
-            <span>Onboarding Setup Checklist</span>
-            <Badge variant="positive" size="sm">4/4 Complete</Badge>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setActiveModal('transaction')}
-            className="gap-1.5"
-            title="Press 'T' anywhere"
-          >
+          <Button variant="outline" size="sm" onClick={() => setActiveModal('transaction')} className="gap-1.5" title="Press 'T' anywhere">
             <PlusCircle className="w-3.5 h-3.5 text-[#10B981]" />
             <span>Add Transaction</span>
             <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[9px] font-mono bg-slate-100 text-slate-500 rounded border border-slate-200">T</kbd>
           </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setActiveModal('transfer')}
-            className="gap-1.5"
-            title="Press 'F' anywhere"
-          >
+          <Button variant="outline" size="sm" onClick={() => setActiveModal('transfer')} className="gap-1.5" title="Press 'F' anywhere">
             <ArrowRightLeft className="w-3.5 h-3.5 text-blue-400" />
             <span>Transfer</span>
             <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[9px] font-mono bg-slate-100 text-slate-500 rounded border border-slate-200">F</kbd>
           </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setActiveModal('income')}
-            className="gap-1.5"
-            title="Press 'I' anywhere"
-          >
+          <Button variant="outline" size="sm" onClick={() => setActiveModal('income')} className="gap-1.5" title="Press 'I' anywhere">
             <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
             <span>Salary Split</span>
             <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[9px] font-mono bg-slate-100 text-slate-500 rounded border border-slate-200">I</kbd>
           </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setActiveModal('document')}
-            className="gap-2"
-            title="Press 'D' anywhere"
-          >
+          <Button variant="outline" size="sm" onClick={() => setActiveModal('document')} className="gap-2" title="Press 'D' anywhere">
             <UploadCloud className="w-3.5 h-3.5 text-[#10B981]" />
             <span>Import Statement</span>
             <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[9px] font-mono bg-slate-100 text-slate-500 rounded border border-slate-200">D</kbd>
           </Button>
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setActiveModal('account')}
-            className="gap-2"
-            title="Press 'A' anywhere"
-          >
+          <Button variant="primary" size="sm" onClick={() => setActiveModal('account')} className="gap-2" title="Press 'A' anywhere">
             <PlusCircle className="w-3.5 h-3.5" />
             <span>Add Account</span>
             <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[9px] font-mono bg-emerald-700 text-emerald-100 rounded">A</kbd>
@@ -215,58 +384,86 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* 5-Question Clarity Executive Summary Bar */}
       <DashboardExecutiveSummary
         period={period}
         onPeriodChange={setPeriod}
         onCustomizeClick={() => setIsCustomizeOpen(true)}
         lastUpdatedText="Just now"
+        onRefresh={loadDashboardData}
+        netWorth={netWorth}
+        totalAssets={totalAssets}
+        liquidAssets={liquidAssets}
+        investedAssets={investedAssets}
+        totalLiabilities={totalLiabilities}
+        inflows={inflows}
+        outflows={outflows}
+        goalsSaved={goalsSaved}
+        goalsTarget={goalsTarget}
+        goalsProgressPct={goalsProgressPct}
       />
 
-      {/* Lightweight Guided Onboarding Checklist */}
-      <OnboardingChecklist onTriggerAction={handleTriggerAction} />
+      <OnboardingChecklist
+        onTriggerAction={handleTriggerAction}
+        completion={{
+          hasAccounts: accountCount > 0,
+          hasTransactions: recentTransactions.length > 0,
+          hasInvestments: portfolioValue > 0,
+          hasBudgets: budgets.length > 0,
+          hasDocuments,
+        }}
+      />
 
-      {/* Section 1: Wealth Overview Chart */}
-      {isCardVisible('wealth-trend') && <WealthOverviewCard />}
+      {isCardVisible('wealth-trend') && (
+        <WealthOverviewCard netWorth={netWorth} inflows={inflows} outflows={outflows} />
+      )}
 
-      {/* Section 2: Financial Summary KPI Cards (Assets, Liabilities, Inflow, Outflow) */}
-      {isCardVisible('summary-kpis') && <FinancialSummaryCards />}
+      {isCardVisible('summary-kpis') && <FinancialSummaryCards items={summaryItems} />}
 
-      {/* Section 3 & 4: Cash Flow Grouped Bars & Investment Portfolio Donut */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {isCardVisible('cashflow') && <CashFlowChart />}
-        {isCardVisible('allocation') && <PortfolioAllocationChart />}
-      </div>
-
-      {/* Section 5 & 6: Budget Envelope Tracking & Financial Health Ratios */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {isCardVisible('budgets') && <BudgetProgressCard />}
-        {isCardVisible('health') && <FinancialHealthCard />}
-      </div>
-
-      {/* Section 7 & 10: Financial Goals & Quick Actions with Insights */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {isCardVisible('goals') && <FinancialGoalsCard />}
-        {isCardVisible('quick-actions') && (
-          <QuickActionsCard onTriggerModal={handleTriggerAction} />
+        {isCardVisible('cashflow') && <CashFlowChart cashFlowData={cashFlowData} />}
+        {isCardVisible('allocation') && (
+          <PortfolioAllocationChart
+            totalValue={portfolioValue}
+            investedCapital={investedCapital}
+            realizedPl={realizedPl}
+          />
         )}
       </div>
 
-      {/* Section 8 & 9: Recent Transactions & Audit Event Log */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {isCardVisible('budgets') && <BudgetProgressCard categories={budgets} />}
+        {isCardVisible('health') && (
+          <FinancialHealthCard
+            totalAssets={totalAssets}
+            totalLiabilities={totalLiabilities}
+            liquidAssets={liquidAssets}
+            inflows={inflows}
+            outflows={outflows}
+            hasHoldings={portfolioValue > 0}
+          />
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {isCardVisible('goals') && <FinancialGoalsCard goals={goals} />}
+        {isCardVisible('quick-actions') && (
+          <QuickActionsCard onTriggerModal={handleTriggerAction} netWorth={netWorth} accountCount={accountCount} />
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {isCardVisible('transactions') && (
           <div className="lg:col-span-2">
-            <RecentTransactionsTable />
+            <RecentTransactionsTable transactions={recentTransactions} />
           </div>
         )}
         {isCardVisible('activity') && (
           <div>
-            <RecentActivityCard />
+            <RecentActivityCard activities={activities} />
           </div>
         )}
       </div>
 
-      {/* Modals */}
       <CustomizeDashboardModal
         isOpen={isCustomizeOpen}
         onClose={() => setIsCustomizeOpen(false)}
@@ -278,63 +475,54 @@ export default function DashboardPage() {
       <AddAccountModal
         isOpen={activeModal === 'account'}
         onClose={() => setActiveModal(null)}
-        onAccountAdded={(newAcc) => {
-          try {
-            const prev = JSON.parse(localStorage.getItem('wealthos_web_accounts') || '[]') || [];
-            const next = [{ id: `acc-${Date.now()}`, ...newAcc, status: 'SYNCED' }, ...prev];
-            localStorage.setItem('wealthos_web_accounts', JSON.stringify(next));
-          } catch {}
+        onAccountAdded={async (newAcc) => {
+          if (apiClient.getAuthToken()) {
+            try {
+              await (apiClient as any).request('/api/v1/accounting/accounts', {
+                method: 'POST',
+                body: JSON.stringify({
+                  account_code: `${1060 + accountCount * 7}-${Date.now().toString().slice(-4)}`,
+                  account_name: newAcc.name,
+                  account_type: newAcc.type === 'CREDIT_CARD' || newAcc.type === 'LOAN' ? 'LIABILITY' : 'ASSET',
+                  currency_code: newAcc.currency || 'INR',
+                  description: newAcc.institution,
+                }),
+              });
+              await loadDashboardData();
+            } catch {}
+          }
         }}
       />
 
       <AddTransactionModal
         isOpen={activeModal === 'transaction'}
         onClose={() => setActiveModal(null)}
-        onTransactionAdded={(newTx) => {
-          try {
-            const prev = JSON.parse(localStorage.getItem('wealthos_web_transactions') || '[]') || [];
-            const next = [{ id: `tx-${Date.now()}`, ...newTx, status: 'RECONCILED', journalEntryId: `JE-${Date.now()}` }, ...prev];
-            localStorage.setItem('wealthos_web_transactions', JSON.stringify(next));
-          } catch {}
+        onTransactionAdded={() => {
+          loadDashboardData();
         }}
       />
 
       <AddInvestmentModal
         isOpen={activeModal === 'investment'}
         onClose={() => setActiveModal(null)}
+        onInvestmentAdded={() => loadDashboardData()}
       />
 
       <CreateBudgetModal
         isOpen={activeModal === 'budget'}
         onClose={() => setActiveModal(null)}
-        onBudgetCreated={(newB) => {
-          try {
-            const prev = JSON.parse(localStorage.getItem('wealthos_web_budgets') || '[]') || [];
-            const next = [...prev, { id: `b-${Date.now()}`, category: newB.category, allocated: newB.allocated, spent: 0, currency: 'INR' }];
-            localStorage.setItem('wealthos_web_budgets', JSON.stringify(next));
-          } catch {}
-        }}
+        onBudgetCreated={() => loadDashboardData()}
       />
 
       <CreateGoalModal
         isOpen={activeModal === 'goal'}
         onClose={() => setActiveModal(null)}
+        onGoalCreated={() => loadDashboardData()}
       />
 
-      <UploadDocumentModal
-        isOpen={activeModal === 'document'}
-        onClose={() => setActiveModal(null)}
-      />
-
-      <TransferFundsModal
-        isOpen={activeModal === 'transfer'}
-        onClose={() => setActiveModal(null)}
-      />
-
-      <RecordIncomeModal
-        isOpen={activeModal === 'income'}
-        onClose={() => setActiveModal(null)}
-      />
+      <UploadDocumentModal isOpen={activeModal === 'document'} onClose={() => setActiveModal(null)} />
+      <TransferFundsModal isOpen={activeModal === 'transfer'} onClose={() => setActiveModal(null)} />
+      <RecordIncomeModal isOpen={activeModal === 'income'} onClose={() => setActiveModal(null)} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, AlertTriangle, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import {
   ChartContainer,
   FinancialHorizontalBarChart,
@@ -10,7 +10,7 @@ import {
 } from '../charts';
 import { formatCurrency, formatPercentage } from '@/lib/formatters';
 
-interface BudgetCategory {
+export interface BudgetCategory {
   id: string;
   name: string;
   allocated: number;
@@ -18,22 +18,17 @@ interface BudgetCategory {
   status: 'HEALTHY' | 'WARNING' | 'EXCEEDED';
 }
 
-const CATEGORIES: BudgetCategory[] = [
-  { id: 'b-1', name: 'Housing & EMI', allocated: 45000, spent: 45000, status: 'HEALTHY' },
-  { id: 'b-2', name: 'Food & Groceries', allocated: 30000, spent: 22400, status: 'HEALTHY' },
-  { id: 'b-3', name: 'Transportation & Fuel', allocated: 15000, spent: 12150, status: 'HEALTHY' },
-  { id: 'b-4', name: 'Utilities & Telecom', allocated: 10000, spent: 8200, status: 'HEALTHY' },
-  { id: 'b-5', name: 'Discretionary & Dining', allocated: 25000, spent: 18800, status: 'HEALTHY' },
-  { id: 'b-6', name: 'Investments & SIPs', allocated: 55000, spent: 50000, status: 'HEALTHY' },
-];
+interface BudgetProgressCardProps {
+  categories?: BudgetCategory[];
+}
 
-export function BudgetProgressCard() {
-  const totalAllocated = 180000;
-  const totalSpent = 151550;
+export function BudgetProgressCard({ categories = [] }: BudgetProgressCardProps) {
+  const totalAllocated = categories.reduce((s, c) => s + c.allocated, 0);
+  const totalSpent = categories.reduce((s, c) => s + c.spent, 0);
   const remaining = totalAllocated - totalSpent;
-  const utilization = (totalSpent / totalAllocated) * 100;
+  const utilization = totalAllocated > 0 ? (totalSpent / totalAllocated) * 100 : 0;
 
-  const barItems: HorizontalBarItem[] = CATEGORIES.map((cat) => ({
+  const barItems: HorizontalBarItem[] = categories.map((cat) => ({
     id: cat.id,
     label: cat.name,
     value: cat.spent,
@@ -54,19 +49,20 @@ export function BudgetProgressCard() {
     { key: 'status', label: 'Health Status' },
   ];
 
-  const tableData = CATEGORIES.map((cat) => ({
+  const tableData = categories.map((cat) => ({
     name: cat.name,
     allocated: cat.allocated,
     spent: cat.spent,
-    utilization: (cat.spent / cat.allocated) * 100,
+    utilization: cat.allocated > 0 ? (cat.spent / cat.allocated) * 100 : 0,
     status: cat.status === 'EXCEEDED' ? 'Exceeded' : cat.status === 'WARNING' ? 'Warning (>85%)' : 'Healthy',
   }));
 
-  const narrativeText = `Total budget pool of ${formatCurrency(
-    totalAllocated
-  )} is ${formatPercentage(utilization, { showSign: false })} consumed with ${formatCurrency(
-    remaining
-  )} remaining. Technology is overspent by ₹2,800.00 (+14%).`;
+  const narrativeText =
+    categories.length === 0
+      ? 'No monthly budget envelopes configured yet. Create a budget envelope to track category spend limits.'
+      : `Total budget pool of ${formatCurrency(totalAllocated)} is ${formatPercentage(utilization, {
+          showSign: false,
+        })} consumed with ${formatCurrency(remaining)} remaining.`;
 
   return (
     <ChartContainer
@@ -95,7 +91,6 @@ export function BudgetProgressCard() {
         />
       }
     >
-      {/* Main Budget Aggregate Progress Bar */}
       <div className="mb-5 p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
         <div className="flex justify-between items-baseline mb-2">
           <div>
@@ -125,16 +120,24 @@ export function BudgetProgressCard() {
         </div>
         <div className="flex justify-between text-[11px] text-[#475569] mt-1.5 font-medium">
           <span>Budget Pool: {formatCurrency(totalAllocated)}</span>
-          <span>Target Period: November 2026</span>
+          <span>Current Period</span>
         </div>
       </div>
 
-      {/* Category Horizontal Bars */}
-      <FinancialHorizontalBarChart
-        items={barItems}
-        showComparison={true}
-        accessibleDescription="Budget Category Allocation and Spent Horizontal Bars"
-      />
+      {barItems.length === 0 ? (
+        <div className="h-36 rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] flex flex-col items-center justify-center text-center px-4">
+          <p className="text-xs font-semibold text-[#0F172A]">No budget envelopes yet</p>
+          <p className="text-[11px] text-[#64748B] mt-1">
+            Create a category envelope to track monthly spending limits.
+          </p>
+        </div>
+      ) : (
+        <FinancialHorizontalBarChart
+          items={barItems}
+          showComparison={true}
+          accessibleDescription="Budget Category Allocation and Spent Horizontal Bars"
+        />
+      )}
     </ChartContainer>
   );
 }
