@@ -4,10 +4,14 @@ Provides an interface for transactional notifications and a local development ad
 that safely records messages for local inspection and automated testing.
 """
 
+import asyncio
+import smtplib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.message import EmailMessage as MimeEmailMessage
 from typing import Protocol
 
+from app.core.config import settings
 from app.core.logging import get_logger
 
 logger = get_logger("wealthos.email")
@@ -123,10 +127,79 @@ class LocalMemoryEmailAdapter:
         self._outbox.clear()
 
 
+class SMTPEmailAdapter:
+    """Async-safe SMTP email delivery adapter for Gmail / Resend / SendGrid."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+        from_email: str,
+        use_tls: bool = True,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.from_email = from_email
+        self.use_tls = use_tls
+
+    def _send_sync(self, to_email: str, subject: str, body: str) -> None:
+        msg = MimeEmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = self.from_email
+        msg["To"] = to_email
+        msg.set_content(body)
+
+        with smtplib.SMTP(self.host, self.port, timeout=15) as server:
+            if self.use_tls:
+                server.starttls()
+            server.login(self.username, self.password)
+            server.send_message(msg)
+
+    async def send_email(self, to_email: str, subject: str, body: str) -> None:
+        await asyncio.to_thread(self._send_sync, to_email, subject, body)
+        logger.info(f"[SMTP] Dispatched email ({subject}) to {to_email}")
+
+    async def send_email_verification(self, to_email: str, token: str) -> None:
+        await self.send_email(
+            to_email=to_email,
+            subject="Verify your WealthOS Account",
+            body=f"Please verify your WealthOS account using token: {token}",
+        )
+
+    async def send_password_reset(self, to_email: str, token: str) -> None:
+        await self.send_email(
+            to_email=to_email,
+            subject="Reset your WealthOS Password",
+            body=f"Reset your WealthOS password using token: {token}",
+        )
+
+    async def send_tenant_invitation(
+        self, to_email: str, tenant_name: str, token: str, inviter_name: str
+    ) -> None:
+        await self.send_email(
+            to_email=to_email,
+            subject=f"Invitation to join {tenant_name} on WealthOS",
+            body=f"{inviter_name} invited you to {tenant_name}. Token: {token}",
+        )
+
+
 # Default singleton adapter instance
 email_adapter = LocalMemoryEmailAdapter()
 
 
 def get_email_service() -> EmailService:
     """Dependency provider returning active EmailService implementation."""
+    if settings.SMTP_USER and settings.SMTP_PASSWORD and not settings.is_testing:
+        return SMTPEmailAdapter(
+            host=settings.SMTP_HOST,
+            port=settings.SMTP_PORT,
+            username=settings.SMTP_USER,
+            password=settings.SMTP_PASSWORD,
+            from_email=settings.SMTP_FROM_EMAIL or settings.SMTP_USER,
+            use_tls=settings.SMTP_USE_TLS,
+        )
     return email_adapter

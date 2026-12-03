@@ -1,65 +1,84 @@
 'use client';
 
 import React from 'react';
-import { ShieldCheck, HeartPulse, Check, Info } from 'lucide-react';
-import { Badge } from '../ui/Badge';
+import { ShieldCheck } from 'lucide-react';
 import { InfoTooltip } from '../ui/InfoTooltip';
-import {
-  ChartContainer,
-  FinancialTableFallback,
-  FinancialHorizontalBarChart,
-  HorizontalBarItem,
-} from '../charts';
-import { formatPercentage } from '@/lib/formatters';
+import { ChartContainer, FinancialTableFallback } from '../charts';
 
-interface HealthMetric {
+export interface HealthMetric {
   label: string;
   termKey?: 'solvency-ratio' | 'diversification';
   value: string;
-  score: number; // 0..100
+  score: number;
   status: 'EXCELLENT' | 'GOOD' | 'NEEDS_ATTENTION';
   target: string;
   explanation: string;
 }
 
-const HEALTH_METRICS: HealthMetric[] = [
-  {
-    label: 'Savings Rate',
-    value: '28.5%',
-    score: 95,
-    status: 'EXCELLENT',
-    target: '> 20.0%',
-    explanation: 'Surplus cash flow retained after settled expenses and taxes.',
-  },
-  {
-    label: 'Debt-to-Asset Solvency',
-    termKey: 'solvency-ratio',
-    value: '20.0%',
-    score: 90,
-    status: 'EXCELLENT',
-    target: '< 35.0%',
-    explanation: 'Total debt (₹18.9L) represents low leverage against assets (₹94.3L).',
-  },
-  {
-    label: 'Emergency Liquidity',
-    value: '3.2 Months',
-    score: 53,
-    status: 'NEEDS_ATTENTION',
-    target: '6.0 Months',
-    explanation: 'Liquid cash covers 3.2 months of non-discretionary burn.',
-  },
-  {
-    label: 'Asset Diversification',
-    termKey: 'diversification',
-    value: 'Balanced',
-    score: 85,
-    status: 'GOOD',
-    target: 'Multi-Asset',
-    explanation: 'Equities (42%), Mutual Funds (34%), Debt (16%), Gold (8%).',
-  },
-];
+interface FinancialHealthCardProps {
+  totalAssets?: number;
+  totalLiabilities?: number;
+  liquidAssets?: number;
+  inflows?: number;
+  outflows?: number;
+  hasHoldings?: boolean;
+}
 
-export function FinancialHealthCard() {
+export function FinancialHealthCard({
+  totalAssets = 0,
+  totalLiabilities = 0,
+  liquidAssets = 0,
+  inflows = 0,
+  outflows = 0,
+  hasHoldings = false,
+}: FinancialHealthCardProps) {
+  const hasData = totalAssets > 0 || totalLiabilities > 0 || inflows > 0 || outflows > 0;
+
+  const savingsRate = inflows > 0 ? ((inflows - outflows) / inflows) * 100 : 0;
+  const debtToAsset = totalAssets > 0 ? (totalLiabilities / totalAssets) * 100 : 0;
+  const runwayMonths = outflows > 0 ? liquidAssets / outflows : liquidAssets > 0 ? 6 : 0;
+
+  const metrics: HealthMetric[] = [
+    {
+      label: 'Savings Rate',
+      value: hasData ? `${savingsRate.toFixed(1)}%` : '0.0%',
+      score: inflows > 0 ? Math.min(100, Math.max(0, Math.round(savingsRate * 3))) : 0,
+      status: savingsRate >= 20 ? 'EXCELLENT' : savingsRate > 0 ? 'GOOD' : 'NEEDS_ATTENTION',
+      target: '> 20.0%',
+      explanation: inflows > 0 ? 'Surplus cash flow retained after settled expenses.' : 'Record inflows & expenses to compute savings rate.',
+    },
+    {
+      label: 'Debt-to-Asset Solvency',
+      termKey: 'solvency-ratio',
+      value: hasData ? `${debtToAsset.toFixed(1)}%` : '0.0%',
+      score: totalAssets > 0 ? Math.max(0, Math.round(100 - debtToAsset)) : 0,
+      status: debtToAsset <= 35 ? 'EXCELLENT' : debtToAsset <= 50 ? 'GOOD' : 'NEEDS_ATTENTION',
+      target: '< 35.0%',
+      explanation: totalAssets > 0 ? 'Ratio of total liabilities against consolidated assets.' : 'Link asset and debt accounts to compute solvency.',
+    },
+    {
+      label: 'Emergency Liquidity',
+      value: `${runwayMonths.toFixed(1)} Months`,
+      score: Math.min(100, Math.round((runwayMonths / 6) * 100)),
+      status: runwayMonths >= 6 ? 'EXCELLENT' : runwayMonths >= 3 ? 'GOOD' : 'NEEDS_ATTENTION',
+      target: '6.0 Months',
+      explanation: 'Liquid cash reserves relative to monthly non-discretionary outflows.',
+    },
+    {
+      label: 'Asset Diversification',
+      termKey: 'diversification',
+      value: hasHoldings ? 'Active' : 'Unallocated',
+      score: hasHoldings ? 80 : 0,
+      status: hasHoldings ? 'GOOD' : 'NEEDS_ATTENTION',
+      target: 'Multi-Asset',
+      explanation: hasHoldings ? 'Holdings spread across tracked asset classes.' : 'Add investments to evaluate asset class diversification.',
+    },
+  ];
+
+  const overallScore = hasData
+    ? Math.round(metrics.reduce((s, m) => s + m.score, 0) / metrics.length)
+    : 0;
+
   const tableColumns = [
     { key: 'label', label: 'Financial Health Metric' },
     { key: 'value', label: 'Current Value' },
@@ -68,24 +87,25 @@ export function FinancialHealthCard() {
     { key: 'status', label: 'Audit Status' },
   ];
 
-  const tableData = HEALTH_METRICS.map((m) => ({
+  const tableData = metrics.map((m) => ({
     label: m.label,
     value: m.value,
     target: m.target,
     score: `${m.score} / 100`,
-    status: m.status === 'EXCELLENT' ? 'Optimal' : m.status === 'GOOD' ? 'Good' : 'Approaching Benchmark',
+    status: m.status === 'EXCELLENT' ? 'Optimal' : m.status === 'GOOD' ? 'Good' : 'Needs Data / Attention',
   }));
 
-  const narrativeText =
-    'Overall financial health score stands at 88/100 (EXCELLENT). Solvency and savings rate provide robust risk containment, while emergency runway is expanding toward the 6-month target.';
+  const narrativeText = hasData
+    ? `Overall financial health score stands at ${overallScore}/100 based on live ledger balances and cash flow.`
+    : 'Connect accounts and record transactions to compute your live 4-pillar financial health score.';
 
   return (
     <ChartContainer
       title="Financial Health & Solvency Ratios"
       subtitle="Deterministic solvency ratios and risk containment benchmarks verified across assets and debt"
       freshnessBadge={{
-        label: 'Score: 88/100',
-        variant: 'positive',
+        label: hasData ? `Score: ${overallScore}/100` : 'Awaiting Data',
+        variant: overallScore >= 70 ? 'positive' : 'neutral',
         icon: <ShieldCheck className="w-3.5 h-3.5" />,
       }}
       summaryNarrative={narrativeText}
@@ -99,7 +119,7 @@ export function FinancialHealthCard() {
       }
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {HEALTH_METRICS.map((m, idx) => (
+        {metrics.map((m, idx) => (
           <div
             key={idx}
             className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-col justify-between"
@@ -119,7 +139,7 @@ export function FinancialHealthCard() {
                       : 'bg-[#F59E0B]/10 text-[#F59E0B]'
                   }`}
                 >
-                  {m.status === 'EXCELLENT' ? 'Optimal' : m.status === 'GOOD' ? 'Good' : 'Approaching'}
+                  {m.status === 'EXCELLENT' ? 'Optimal' : m.status === 'GOOD' ? 'Good' : 'Pending'}
                 </span>
               </div>
               <div className="flex items-baseline gap-2 mt-1">
@@ -127,7 +147,6 @@ export function FinancialHealthCard() {
                 <span className="text-[11px] text-[#64748B]">Goal: {m.target}</span>
               </div>
 
-              {/* Visual Health Score Bar */}
               <div className="mt-2.5 h-1.5 w-full bg-[#E2E8F0] rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${

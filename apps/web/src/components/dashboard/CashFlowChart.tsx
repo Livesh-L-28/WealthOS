@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowUpRight, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import {
   ChartContainer,
   FinancialBarChart,
@@ -10,7 +10,7 @@ import {
 } from '../charts';
 import { formatCurrency, formatPercentage } from '@/lib/formatters';
 
-interface MonthlyCashFlow {
+export interface MonthlyCashFlow {
   month: string;
   sublabel: string;
   income: number;
@@ -18,20 +18,20 @@ interface MonthlyCashFlow {
   net: number;
 }
 
-const CASH_FLOW_DATA: MonthlyCashFlow[] = [
-  { month: 'Aug 2026', sublabel: 'August 2026', income: 195000, expenses: 162000, net: 33000 },
-  { month: 'Sep 2026', sublabel: 'September 2026', income: 202000, expenses: 158000, net: 44000 },
-  { month: 'Oct 2026', sublabel: 'October 2026', income: 198000, expenses: 168200, net: 29800 },
-  { month: 'Nov 2026', sublabel: 'November 2026 (MTD)', income: 212000, expenses: 151550, net: 60450 },
-];
+interface CashFlowChartProps {
+  cashFlowData?: MonthlyCashFlow[];
+}
 
-export function CashFlowChart() {
-  const current = CASH_FLOW_DATA[CASH_FLOW_DATA.length - 1];
-  const savingsRate = (current.net / current.income) * 100;
+export function CashFlowChart({ cashFlowData = [] }: CashFlowChartProps) {
+  const current =
+    cashFlowData.length > 0
+      ? cashFlowData[cashFlowData.length - 1]
+      : { month: 'Current', sublabel: 'Current Month', income: 0, expenses: 0, net: 0 };
 
-  // Format into BarSeriesGroup for FinancialBarChart
-  const barGroups: BarSeriesGroup[] = CASH_FLOW_DATA.map((d) => ({
-    label: d.month.split(' ')[0], // e.g. "Aug", "Nov"
+  const savingsRate = current.income > 0 ? (current.net / current.income) * 100 : 0;
+
+  const barGroups: BarSeriesGroup[] = cashFlowData.map((d) => ({
+    label: d.month.split(' ')[0],
     sublabel: d.sublabel,
     values: [
       {
@@ -49,7 +49,6 @@ export function CashFlowChart() {
     ],
   }));
 
-  // Table fallback
   const tableColumns = [
     { key: 'month', label: 'Month' },
     { key: 'income', label: 'Total Inflows (₹)', isCurrency: true, align: 'right' as const },
@@ -58,17 +57,20 @@ export function CashFlowChart() {
     { key: 'savingsRate', label: 'Savings Rate (%)', isPercentage: true, align: 'right' as const },
   ];
 
-  const tableData = CASH_FLOW_DATA.map((d) => ({
+  const tableData = cashFlowData.map((d) => ({
     month: d.month,
     income: d.income,
     expenses: d.expenses,
     net: d.net,
-    savingsRate: (d.net / d.income) * 100,
+    savingsRate: d.income > 0 ? (d.net / d.income) * 100 : 0,
   }));
 
-  const narrativeText = `Current month retained cash flow stands at ${formatCurrency(
-    current.net
-  )} (${formatPercentage(savingsRate, { showSign: false })} savings rate). Operating liquidity excludes internal transfers.`;
+  const narrativeText =
+    cashFlowData.length === 0
+      ? 'No cash flow transactions recorded yet. Operating inflows and outflows appear here automatically.'
+      : `Current period retained cash flow stands at ${formatCurrency(current.net)} (${formatPercentage(savingsRate, {
+          showSign: false,
+        })} savings rate). Operating liquidity excludes internal transfers.`;
 
   return (
     <ChartContainer
@@ -90,7 +92,6 @@ export function CashFlowChart() {
         />
       }
     >
-      {/* KPI Stats Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
         <div>
           <span className="text-[11px] text-[#64748B] font-medium block">Monthly Income</span>
@@ -108,16 +109,24 @@ export function CashFlowChart() {
           <span className="text-[11px] text-[#64748B] font-medium block">Remaining Cash Flow</span>
           <span className="text-lg font-bold font-mono text-[#059669] flex items-center gap-1">
             <ArrowUpRight className="w-4 h-4" />
-            +{formatCurrency(current.net)} ({formatPercentage(savingsRate, { showSign: false })})
+            {formatCurrency(current.net, { showSign: true })} ({formatPercentage(savingsRate, { showSign: false })})
           </span>
         </div>
       </div>
 
-      {/* Grouped Bar Chart */}
-      <FinancialBarChart
-        groups={barGroups}
-        accessibleDescription="Monthly Inflows vs Outflows Grouped Bar Chart"
-      />
+      {barGroups.length === 0 ? (
+        <div className="h-44 rounded-xl border border-dashed border-[#E2E8F0] bg-[#F8FAFC] flex flex-col items-center justify-center text-center px-4">
+          <p className="text-xs font-semibold text-[#0F172A]">No cash flow activity yet</p>
+          <p className="text-[11px] text-[#64748B] mt-1">
+            Log an income deposit or expense transaction to view monthly inflow vs outflow bars.
+          </p>
+        </div>
+      ) : (
+        <FinancialBarChart
+          groups={barGroups}
+          accessibleDescription="Monthly Inflows vs Outflows Grouped Bar Chart"
+        />
+      )}
     </ChartContainer>
   );
 }

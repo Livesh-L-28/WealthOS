@@ -35,50 +35,7 @@ interface BudgetCategory {
   currency: string;
 }
 
-const BUDGET_DATA: BudgetCategory[] = [
-  {
-    id: 'b-1',
-    category: 'Housing & EMI',
-    allocated: 45000.0,
-    spent: 45000.0,
-    currency: 'INR',
-  },
-  {
-    id: 'b-2',
-    category: 'Food & Groceries',
-    allocated: 30000.0,
-    spent: 22400.0,
-    currency: 'INR',
-  },
-  {
-    id: 'b-3',
-    category: 'Transportation & Fuel',
-    allocated: 15000.0,
-    spent: 12150.0,
-    currency: 'INR',
-  },
-  {
-    id: 'b-4',
-    category: 'Utilities & Telecom',
-    allocated: 10000.0,
-    spent: 8200.0,
-    currency: 'INR',
-  },
-  {
-    id: 'b-5',
-    category: 'Discretionary & Dining',
-    allocated: 25000.0,
-    spent: 18800.0,
-    currency: 'INR',
-  },
-  {
-    id: 'b-6',
-    category: 'Investments & SIPs',
-    allocated: 55000.0,
-    spent: 50000.0,
-    currency: 'INR',
-  },
-];
+const BUDGET_DATA: BudgetCategory[] = [];
 
 export default function BudgetsPage() {
   const [budgets, setBudgets] = useState<BudgetCategory[]>(BUDGET_DATA);

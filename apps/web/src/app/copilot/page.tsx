@@ -187,11 +187,7 @@ export default function CopilotPage() {
           </div>
           <div className="h-3 w-px bg-[#E2E8F0]" />
           <div className="text-[11px] text-[#64748B]">
-            Net Worth: <span className="font-semibold text-[#0F172A]">₹75,37,901.25</span>
-          </div>
-          <div className="h-3 w-px bg-[#E2E8F0]" />
-          <div className="text-[11px] text-[#64748B]">
-            Health: <span className="font-semibold text-[#10B981]">94/100</span>
+            Ledger: <span className="font-semibold text-[#0F172A]">Live Grounded</span>
           </div>
         </div>
       </div>

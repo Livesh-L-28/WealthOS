@@ -100,8 +100,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser, refreshWorkspaces]);
 
   const login = async (accessToken: string, userProfile: UserProfile) => {
+    const prevToken = typeof localStorage !== 'undefined' ? localStorage.getItem('wealthos_access_token') : null;
     apiClient.setAuthToken(accessToken);
     if (typeof localStorage !== 'undefined') {
+      if (prevToken !== accessToken) {
+        localStorage.removeItem('wealthos_web_accounts');
+        localStorage.removeItem('wealthos_web_transactions');
+        localStorage.removeItem('wealthos_web_budgets');
+        localStorage.removeItem('wealthos_web_goals');
+        localStorage.removeItem('wealthos_web_holdings');
+      }
       localStorage.setItem('wealthos_access_token', accessToken);
     }
     if (typeof document !== 'undefined') {
@@ -123,6 +131,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('wealthos_access_token');
         localStorage.removeItem('wealthos_current_tenant_id');
+        localStorage.removeItem('wealthos_web_accounts');
+        localStorage.removeItem('wealthos_web_transactions');
+        localStorage.removeItem('wealthos_web_budgets');
+        localStorage.removeItem('wealthos_web_goals');
+        localStorage.removeItem('wealthos_web_holdings');
       }
       if (typeof document !== 'undefined') {
         document.cookie = 'wealthos_access_token=; path=/; max-age=0; SameSite=Lax;';

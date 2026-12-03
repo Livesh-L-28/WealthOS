@@ -1320,8 +1320,8 @@ async def send_otp(identifier: str) -> dict[str, Any]:
         "identifier": normalized_id,
     }
 
-    # Debug OTP is strictly restricted to test and non-production environments
-    if not getattr(settings, "is_production", False) or os.environ.get("WEALTHOS_ALLOW_DEBUG_OTP") == "1":
+    # Debug OTP is disabled by default (even in local dev/staging) and only allowed when explicitly opted in via env
+    if not getattr(settings, "is_production", False) and os.environ.get("WEALTHOS_ALLOW_DEBUG_OTP") == "1":
         response_payload["debug_otp"] = code
 
     return response_payload

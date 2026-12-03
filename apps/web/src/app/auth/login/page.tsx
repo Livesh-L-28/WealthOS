@@ -13,14 +13,13 @@ export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
 
-  // Mode: OTP or Password
-  const [authMethod, setAuthMethod] = useState<'OTP' | 'PASSWORD'>('OTP');
+  // Mode: Password or OTP
+  const [authMethod, setAuthMethod] = useState<'OTP' | 'PASSWORD'>('PASSWORD');
 
   // OTP State
   const [otpStep, setOtpStep] = useState<'REQUEST' | 'VERIFY'>('REQUEST');
   const [identifier, setIdentifier] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [debugOtp, setDebugOtp] = useState<string | null>(null);
   const [resendTimer, setResendTimer] = useState(0);
 
   // Password State
@@ -55,7 +54,6 @@ export default function LoginPage() {
       const res = await (apiClient as any).sendOtp({ identifier: cleanId });
       if (res.success) {
         setOtpStep('VERIFY');
-        setDebugOtp((res as any).debug_otp || (res as any).data?.debug_otp || null);
         setResendTimer(10);
       } else {
         setErrorMessage(res.error?.message || 'Failed to dispatch verification code.');
@@ -259,22 +257,6 @@ export default function LoginPage() {
                 <p className="text-[11px] text-[#64748B] mb-3">
                   Code sent to <span className="font-semibold text-[#0F172A]">{identifier}</span>
                 </p>
-
-                {debugOtp && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-[#EFF6FF] border border-[#3B82F6]/30 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-[#1D4ED8] font-bold block text-[10px]">VERIFICATION CODE:</span>
-                      <span className="font-mono font-extrabold text-[#1E3A8A] text-sm tracking-widest">{debugOtp}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOtpCode(debugOtp)}
-                      className="px-2.5 py-1 bg-[#2563EB] text-white rounded text-[11px] font-bold hover:bg-[#1D4ED8]"
-                    >
-                      Fill Code
-                    </button>
-                  </div>
-                )}
 
                 <input
                   id="otp-code"

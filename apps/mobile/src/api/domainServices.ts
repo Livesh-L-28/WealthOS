@@ -896,21 +896,35 @@ export const investmentsService = {
     try {
       const today = new Date().toISOString().split('T')[0];
 
-      // Resolve valid UUID account_id from active accounts
+      // Resolve valid UUID financial_accounts ID (investments_holding_lots FK points to financial_accounts)
       let targetAccountId = isValidUUID(holding.accountId) ? holding.accountId : undefined;
       if (!targetAccountId) {
-        if (_cachedChartOfAccounts.length === 0) {
-          await accountingService.fetchAccounts();
+        const cashRaw = await (apiClient as any).request('/api/v1/cash-management/accounts');
+        const cashAccs = unwrap<any[]>(cashRaw);
+        if (Array.isArray(cashAccs) && cashAccs.length > 0) {
+          const demat = cashAccs.find(
+            (a: any) =>
+              isValidUUID(a?.id) &&
+              (a.account_type === 'DEMAT' ||
+                (a.account_name || '').toLowerCase().includes('demat') ||
+                (a.account_name || '').toLowerCase().includes('equit'))
+          );
+          targetAccountId = demat?.id || cashAccs.find((a: any) => isValidUUID(a?.id))?.id;
         }
-        const demat = _cachedChartOfAccounts.find(
-          (a) =>
-            isValidUUID(a.id) &&
-            (a.account_code === '1110' ||
-              (a.account_name || '').toLowerCase().includes('demat') ||
-              (a.account_name || '').toLowerCase().includes('equit') ||
-              a.account_type === 'ASSET')
-        );
-        targetAccountId = demat?.id;
+        if (!targetAccountId) {
+          const createdCashRaw = await (apiClient as any).request('/api/v1/cash-management/accounts', {
+            method: 'POST',
+            body: JSON.stringify({
+              account_name: 'Primary Demat Account',
+              account_number_mask: '•••• 1110',
+              account_type: 'DEMAT',
+              currency: 'INR',
+              current_balance: '0.0000',
+            }),
+          });
+          const createdCash = unwrap<any>(createdCashRaw);
+          targetAccountId = createdCash?.id;
+        }
       }
       if (!targetAccountId) return false;
 
@@ -978,9 +992,14 @@ export const investmentsService = {
     instrumentId?: string;
   }): Promise<boolean> {
     try {
-      const targetAccountId =
-        payload.accountId ||
-        _cachedChartOfAccounts.find((a) => isValidUUID(a.id) && a.account_type === 'ASSET')?.id;
+      let targetAccountId = isValidUUID(payload.accountId) ? payload.accountId : undefined;
+      if (!targetAccountId) {
+        const cashRaw = await (apiClient as any).request('/api/v1/cash-management/accounts');
+        const cashAccs = unwrap<any[]>(cashRaw);
+        if (Array.isArray(cashAccs) && cashAccs.length > 0) {
+          targetAccountId = cashAccs.find((a: any) => isValidUUID(a?.id))?.id;
+        }
+      }
       if (!targetAccountId || !payload.instrumentId) return false;
       const rawRes = await (apiClient as any).request('/api/v1/investments/income/dividend', {
         method: 'POST',

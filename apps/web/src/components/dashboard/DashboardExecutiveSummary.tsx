@@ -1,23 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import {
   Wallet,
   Scale,
   ShieldCheck,
   TrendingUp,
-  ArrowUpRight,
-  ArrowDownRight,
   Target,
   RefreshCw,
   SlidersHorizontal,
-  Info,
   Calendar,
-  CheckCircle2,
 } from 'lucide-react';
 import { InfoTooltip } from '../ui/InfoTooltip';
-import { Badge } from '../ui/Badge';
+import { formatCurrency } from '@/lib/formatters';
 
 export type DashboardPeriod = '1M' | '3M' | 'YTD' | '1Y' | 'ALL';
 
@@ -27,6 +22,16 @@ interface DashboardExecutiveSummaryProps {
   onCustomizeClick: () => void;
   lastUpdatedText?: string;
   onRefresh?: () => void;
+  netWorth?: number;
+  totalAssets?: number;
+  liquidAssets?: number;
+  investedAssets?: number;
+  totalLiabilities?: number;
+  inflows?: number;
+  outflows?: number;
+  goalsSaved?: number;
+  goalsTarget?: number;
+  goalsProgressPct?: number;
 }
 
 export function DashboardExecutiveSummary({
@@ -35,6 +40,16 @@ export function DashboardExecutiveSummary({
   onCustomizeClick,
   lastUpdatedText = 'Just now',
   onRefresh,
+  netWorth = 0,
+  totalAssets = 0,
+  liquidAssets = 0,
+  investedAssets = 0,
+  totalLiabilities = 0,
+  inflows = 0,
+  outflows = 0,
+  goalsSaved = 0,
+  goalsTarget = 0,
+  goalsProgressPct = 0,
 }: DashboardExecutiveSummaryProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -43,6 +58,12 @@ export function DashboardExecutiveSummary({
     if (onRefresh) onRefresh();
     setTimeout(() => setIsRefreshing(false), 600);
   };
+
+  const netCashFlow = inflows - outflows;
+  const savingsRate = inflows > 0 ? (netCashFlow / inflows) * 100 : 0;
+  const solvencyRatio =
+    totalLiabilities > 0 ? totalAssets / totalLiabilities : totalAssets > 0 ? null : 0;
+  const clampedGoalPct = Math.max(0, Math.min(goalsProgressPct, 100));
 
   return (
     <div className="space-y-4">
@@ -79,7 +100,6 @@ export function DashboardExecutiveSummary({
         </div>
 
         <div className="flex items-center gap-2 self-end sm:self-auto">
-          {/* Stale data / last sync indicator */}
           <div className="flex items-center gap-1.5 text-[11px] text-[#64748B] bg-[#F8FAFC] px-2.5 py-1 rounded-xl border border-[#E2E8F0]">
             <span className="w-2 h-2 rounded-full bg-[#10B981]"></span>
             <span>Synced: {lastUpdatedText}</span>
@@ -96,7 +116,6 @@ export function DashboardExecutiveSummary({
             </button>
           </div>
 
-          {/* Customize View Toggle */}
           <button
             type="button"
             onClick={onCustomizeClick}
@@ -110,7 +129,7 @@ export function DashboardExecutiveSummary({
 
       {/* 5-Question Executive Clarity Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        {/* Q1: How much money do I currently have? (Net Worth) */}
+        {/* Q1: Net Worth */}
         <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs relative group hover:border-[#10B981]/40 transition">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
@@ -127,18 +146,17 @@ export function DashboardExecutiveSummary({
             </div>
           </div>
           <p className="text-xl font-bold font-mono text-[#0F172A] mt-2">
-            ₹75,37,901
+            {formatCurrency(netWorth)}
           </p>
-          <div className="flex items-center gap-1 text-[11px] font-medium text-[#10B981] mt-1">
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>+4.2% this period</span>
-          </div>
+          <p className="text-[11px] font-medium text-[#64748B] mt-1">
+            {totalAssets === 0 && totalLiabilities === 0 ? 'No accounts linked yet' : 'Verified ledger balance'}
+          </p>
           <p className="text-[10px] text-[#64748B] mt-1">
-            Own ₹94.3L &minus; Owe ₹18.9L
+            Own {formatCurrency(totalAssets, { notation: 'compact' })} &minus; Owe {formatCurrency(totalLiabilities, { notation: 'compact' })}
           </p>
         </div>
 
-        {/* Q2: What do I own? (Assets) */}
+        {/* Q2: Assets */}
         <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs relative group hover:border-[#10B981]/40 transition">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
@@ -155,17 +173,17 @@ export function DashboardExecutiveSummary({
             </div>
           </div>
           <p className="text-xl font-bold font-mono text-[#0F172A] mt-2">
-            ₹94,30,201
+            {formatCurrency(totalAssets)}
           </p>
           <p className="text-[11px] text-[#10B981] font-medium mt-1">
             Cash, Stocks & Funds
           </p>
           <p className="text-[10px] text-[#64748B] mt-1">
-            ₹17.3L Liquid &bull; ₹76.9L Invested
+            {formatCurrency(liquidAssets, { notation: 'compact' })} Liquid &bull; {formatCurrency(investedAssets, { notation: 'compact' })} Invested
           </p>
         </div>
 
-        {/* Q3: How much do I owe? (Liabilities) */}
+        {/* Q3: Liabilities */}
         <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs relative group hover:border-[#EF4444]/40 transition">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
@@ -182,18 +200,20 @@ export function DashboardExecutiveSummary({
             </div>
           </div>
           <p className="text-xl font-bold font-mono text-[#EF4444] mt-2">
-            ₹18,92,300
+            {formatCurrency(totalLiabilities)}
           </p>
           <p className="text-[11px] text-[#64748B] font-medium mt-1">
-            Solvency Ratio: 4.98x
+            {solvencyRatio === null
+              ? 'Solvency Ratio: Debt-Free'
+              : `Solvency Ratio: ${solvencyRatio.toFixed(2)}x`}
             <InfoTooltip termKey="solvency-ratio" />
           </p>
           <p className="text-[10px] text-[#64748B] mt-1">
-            Low risk: 5x asset buffer
+            {totalLiabilities === 0 ? 'No outstanding liabilities' : 'Active credit & loan balances'}
           </p>
         </div>
 
-        {/* Q4: How much am I earning and spending? (Cashflow) */}
+        {/* Q4: Cashflow */}
         <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs relative group hover:border-[#10B981]/40 transition">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
@@ -209,18 +229,18 @@ export function DashboardExecutiveSummary({
               </div>
             </div>
           </div>
-          <p className="text-xl font-bold font-mono text-[#10B981] mt-2">
-            +₹60,450
+          <p className={`text-xl font-bold font-mono mt-2 ${netCashFlow >= 0 ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
+            {formatCurrency(netCashFlow, { showSign: true })}
           </p>
           <p className="text-[11px] text-[#0F172A] font-medium mt-1">
-            28.5% Savings Rate
+            {savingsRate.toFixed(1)}% Savings Rate
           </p>
           <p className="text-[10px] text-[#64748B] mt-1">
-            In ₹2.12L &minus; Out ₹1.51L
+            In {formatCurrency(inflows, { notation: 'compact' })} &minus; Out {formatCurrency(outflows, { notation: 'compact' })}
           </p>
         </div>
 
-        {/* Q5: How are my investments & goals progressing? */}
+        {/* Q5: Goals Progress */}
         <div className="p-4 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs relative group hover:border-[#10B981]/40 transition">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
@@ -237,13 +257,15 @@ export function DashboardExecutiveSummary({
             </div>
           </div>
           <p className="text-xl font-bold font-mono text-[#0F172A] mt-2">
-            42.6%
+            {clampedGoalPct.toFixed(1)}%
           </p>
           <div className="w-full bg-[#E2E8F0] rounded-full h-1.5 mt-2">
-            <div className="bg-[#10B981] h-1.5 rounded-full" style={{ width: '42.6%' }}></div>
+            <div className="bg-[#10B981] h-1.5 rounded-full transition-all" style={{ width: `${clampedGoalPct}%` }}></div>
           </div>
           <p className="text-[10px] text-[#64748B] mt-1">
-            ₹40.3L saved of ₹99.0L
+            {goalsTarget > 0
+              ? `${formatCurrency(goalsSaved, { notation: 'compact' })} saved of ${formatCurrency(goalsTarget, { notation: 'compact' })}`
+              : 'No goals configured yet'}
           </p>
         </div>
       </div>

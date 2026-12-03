@@ -88,13 +88,39 @@ const DEFAULT_STEPS: OnboardingStep[] = [
 
 interface OnboardingChecklistProps {
   onTriggerAction: (actionKey: OnboardingStep['actionKey']) => void;
+  completion?: {
+    hasAccounts?: boolean;
+    hasTransactions?: boolean;
+    hasInvestments?: boolean;
+    hasBudgets?: boolean;
+    hasDocuments?: boolean;
+  };
 }
 
-export function OnboardingChecklist({ onTriggerAction }: OnboardingChecklistProps) {
-  const [steps, setSteps] = useState<OnboardingStep[]>(DEFAULT_STEPS);
+export function OnboardingChecklist({ onTriggerAction, completion }: OnboardingChecklistProps) {
+  const [steps, setSteps] = useState<OnboardingStep[]>(() =>
+    DEFAULT_STEPS.map((s) => ({
+      ...s,
+      completed: s.id === 'step-overview',
+    }))
+  );
   const [isDismissed, setIsDismissed] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [activeStepId, setActiveStepId] = useState<string | null>('step-investment');
+
+  useEffect(() => {
+    if (!completion) return;
+    setSteps((prev) =>
+      prev.map((s) => {
+        if (s.id === 'step-account' && completion.hasAccounts !== undefined) return { ...s, completed: completion.hasAccounts };
+        if (s.id === 'step-transaction' && completion.hasTransactions !== undefined) return { ...s, completed: completion.hasTransactions };
+        if (s.id === 'step-investment' && completion.hasInvestments !== undefined) return { ...s, completed: completion.hasInvestments };
+        if (s.id === 'step-budget' && completion.hasBudgets !== undefined) return { ...s, completed: completion.hasBudgets };
+        if (s.id === 'step-document' && completion.hasDocuments !== undefined) return { ...s, completed: completion.hasDocuments };
+        return s;
+      })
+    );
+  }, [completion]);
 
   useEffect(() => {
     try {
